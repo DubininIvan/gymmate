@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>GymMate — тренажёрный зал</title>
+<style>
+:root{
+  --bg:#0f1115; --card:#181c23; --card2:#20252e; --line:#2b323d;
+  --text:#eef2f7; --muted:#8d99ab; --accent:#4ade80; --accent2:#38bdf8;
+  --warn:#fbbf24; --danger:#f87171;
+  --tg-bg:var(--tg-theme-bg-color,#0f1115);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  font-size:16px;line-height:1.45;overscroll-behavior-y:none}
+body{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:20;background:rgba(15,17,21,.92);
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
+  padding:calc(14px + env(safe-area-inset-top)) 16px 12px}
+header h1{margin:0;font-size:19px;letter-spacing:-.2px}
+header p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+main{padding:14px 14px 8px}
+.view{display:none}
+.view.active{display:block;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:600;color:#fff;
+  display:flex;align-items:center;gap:8px}
+.card h2 .badge{font-size:11px;font-weight:600;color:#0f1115;background:var(--accent);
+  border-radius:7px;padding:2px 7px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;background:var(--card2);border:1px solid var(--line);
+  color:var(--text);border-radius:11px;padding:11px 12px;font-size:16px;outline:none}
+input:focus,select:focus{border-color:var(--accent2)}
+button{font-family:inherit;font-size:15px;font-weight:600;border:none;border-radius:12px;
+  padding:13px 16px;cursor:pointer;transition:transform .08s,opacity .15s}
+button:active{transform:scale(.985)}
+.btn-primary{background:linear-gradient(135deg,#4ade80,#22c55e);color:#062012;width:100%}
+.btn-ghost{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.btn-small{padding:9px 12px;font-size:13px;border-radius:10px}
+.spacer{height:10px}
+
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:4px}
+.kpi{background:var(--card2);border-radius:13px;padding:11px 9px;text-align:center}
+.kpi .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-top:1px}
+.kpi.kcal .v{color:var(--accent)}
+.kpi.p .v{color:#60a5fa}
+.kpi.f .v{color:var(--warn)}
+.kpi.c .v{color:#c084fc}
+
+.bars{margin-top:12px}
+.bar-row{margin-bottom:9px}
+.bar-row .top{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px}
+.bar-row .top b{font-weight:600}
+.bar{height:7px;background:var(--card2);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;transition:width .3s}
+.bar i.p{background:#60a5fa} .bar i.f{background:var(--warn)} .bar i.c{background:#c084fc}
+.bar i.kcal{background:linear-gradient(90deg,#4ade80,#22c55e)}
+
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.chip{background:var(--card2);border:1px solid var(--line);color:var(--muted);
+  border-radius:99px;padding:7px 13px;font-size:13px;font-weight:500;cursor:pointer}
+.chip.on{background:rgba(74,222,128,.14);border-color:var(--accent);color:var(--accent)}
+
+.ex-group{margin-bottom:14px}
+.ex-group h3{font-size:12px;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.6px;margin:0 0 7px;font-weight:600}
+.ex-list{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.ex{background:var(--card2);border:1px solid var(--line);border-radius:11px;
+  padding:9px 10px;font-size:13px;line-height:1.3;cursor:pointer;color:var(--text)}
+.ex.on{border-color:var(--accent);background:rgba(74,222,128,.1);color:#fff}
+
+.set-row{display:flex;justify-content:space-between;align-items:center;
+  padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.set-row:last-child{border-bottom:none}
+.set-row .when{color:var(--muted);font-size:11.5px}
+.set-row .val{font-variant-numeric:tabular-nums;font-weight:600}
+.pr{color:var(--accent)}
+
+.meal{display:flex;justify-content:space-between;align-items:start;gap:10px;
+  padding:11px 0;border-bottom:1px solid var(--line)}
+.meal:last-child{border-bottom:none}
+.meal .nm{font-weight:600;font-size:14.5px}
+.meal .sub{color:var(--muted);font-size:12px;margin-top:2px}
+.meal .del{background:none;color:var(--danger);font-size:20px;padding:0 4px;line-height:1}
+
+.adv{border-left:3px solid var(--accent);padding:9px 0 9px 12px;margin-bottom:10px;font-size:14px}
+.adv.warn{border-color:var(--warn)}
+.adv.danger{border-color:var(--danger)}
+.adv b{color:#fff}
+.adv p{margin:3px 0 0;color:var(--muted);font-size:13px}
+
+.empty{color:var(--muted);font-size:13.5px;text-align:center;padding:18px 8px}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:30;display:flex;
+  background:rgba(24,28,35,.97);backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;color:var(--muted);display:flex;flex-direction:column;
+  align-items:center;gap:3px;padding:5px 2px;font-size:10.5px;font-weight:600;border-radius:10px}
+nav button .ic{font-size:19px;line-height:1}
+nav button.on{color:var(--accent)}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(20px);
+  background:#26303c;color:#fff;padding:11px 18px;border-radius:12px;font-size:13.5px;
+  opacity:0;pointer-events:none;transition:.22s;z-index:50;max-width:86vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Калькулятор</h1>
+  <p id="subtitle">Калории и БЖУ под вашу цель</p>
+</header>
+
+<main>
+  <!-- ВКЛАДКА 1 -->
+  <section id="view-calc" class="view active">
+    <div class="card">
+      <h2>Ваши параметры</h2>
+      <div class="grid">
+        <div><label>Пол</label>
+          <select id="sex"><option value="m">Мужской</option><option value="f">Женский</option></select></div>
+        <div><label>Возраст, лет</label><input id="age" type="number" inputmode="numeric" value="25"></div>
+        <div><label>Рост, см</label><input id="height" type="number" inputmode="numeric" value="180"></div>
+        <div><label>Вес, кг</label><input id="weight" type="number" inputmode="decimal" value="80"></div>
+      </div>
+      <div class="spacer"></div>
+      <label>Активность в течение дня</label>
+      <select id="activity">
+        <option value="1.2">Сидячая работа, без тренировок</option>
+        <option value="1.375" selected>Тренировки 3–4 раза в неделю</option>
+        <option value="1.55">Тренировки 5–6 раз в неделю</option>
+        <option value="1.725">Ежедневные тяжёлые тренировки</option>
+        <option value="1.9">Профессиональный спорт / физический труд</option>
+      </select>
+      <div class="spacer"></div>
+      <label>Цель</label>
+      <div class="chips" id="goalChips">
+        <div class="chip" data-goal="cut">Похудение</div>
+        <div class="chip on" data-goal="maintain">Поддержание</div>
+        <div class="chip" data-goal="bulk">Набор массы</div>
+      </div>
+      <button class="btn-primary" id="saveProfile">Рассчитать</button>
+    </div>
+
+    <div class="card">
+      <h2>Результат <span class="badge">норма на день</span></h2>
+      <div class="kpis">
+        <div class="kpi kcal"><div class="v" id="rKcal">—</div><div class="l">ккал</div></div>
+        <div class="kpi p"><div class="v" id="rP">—</div><div class="l">белки, г</div></div>
+        <div class="kpi f"><div class="v" id="rF">—</div><div class="l">жиры, г</div></div>
+      </div>
+      <div class="kpis" style="grid-template-columns:1fr">
+        <div class="kpi c"><div class="v" id="rC">—</div><div class="l">углеводы, г</div></div>
+      </div>
+      <div class="bars">
+        <div class="bar-row"><div class="top"><span>Базовый обмен (BMR)</span><b id="rBmr">—</b></div></div>
+        <div class="bar-row"><div class="top"><span>Расход с активностью</span><b id="rTdee">—</b></div></div>
+        <div class="bar-row"><div class="top"><span>Калорийность рациона и БЖУ</span><b id="pctSplit">—</b></div>
+          <div class="bar"><i class="kcal" id="barKcal" style="width:0%"></i></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ВКЛАДКА 2 -->
+  <section id="view-gym" class="view">
+    <div class="card">
+      <h2>Выберите тренажёр</h2>
+      <div id="exGroups"></div>
+      <button class="btn-ghost btn-small" id="toggleCustom" style="width:100%">+ Добавить свой тренажёр</button>
+      <div id="customForm" style="display:none;margin-top:10px">
+        <div class="grid">
+          <div><label>Название</label><input id="newExName" placeholder="Кроссовер"></div>
+          <div><label>Группа</label><input id="newExGroup" placeholder="Грудь"></div>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn-primary" id="addEx">Добавить</button>
+      </div>
+    </div>
+
+    <div class="card" id="workCard" style="display:none">
+      <h2 id="workTitle">Запись подхода</h2>
+      <div class="grid">
+        <div><label>Вес, кг</label><input id="setWeight" type="number" inputmode="decimal" placeholder="60"></div>
+        <div><label>Повторения</label><input id="setReps" type="number" inputmode="numeric" placeholder="10"></div>
+      </div>
+      <div class="spacer"></div>
+      <div class="grid">
+        <div><label>Подходов</label><input id="setCount" type="number" inputmode="numeric" value="1"></div>
+        <div style="display:flex;align-items:flex-end"><button class="btn-primary" id="addSet">Записать</button></div>
+      </div>
+      <div class="spacer"></div>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px">Последние записи</div>
+      <div id="setHistory" class="empty">Пока ничего не записано</div>
+    </div>
+
+    <div class="card">
+      <h2>Личные рекорды</h2>
+      <div id="prList" class="empty">Запишите первый подход</div>
+    </div>
+  </section>
+
+  <!-- ВКЛАДКА 3 -->
+  <section id="view-food" class="view">
+    <div class="card">
+      <h2>Съедено сегодня</h2>
+      <div class="kpis">
+        <div class="kpi kcal"><div class="v" id="mKcal">0</div><div class="l">ккал съедено</div></div>
+        <div class="kpi p"><div class="v" id="mLeft">—</div><div class="l">осталось</div></div>
+        <div class="kpi c"><div class="v" id="mBudget">0 ₽</div><div class="l">потрачено</div></div>
+      </div>
+      <div class="bars">
+        <div class="bar-row"><div class="top"><span>Калории</span><b id="mKcalTxt">0 / 0</b></div>
+          <div class="bar"><i class="kcal" id="mKcalBar" style="width:0%"></i></div></div>
+        <div class="bar-row"><div class="top"><span>Белки</span><b id="mPTxt">0 / 0</b></div>
+          <div class="bar"><i class="p" id="mPBar" style="width:0%"></i></div></div>
+        <div class="bar-row"><div class="top"><span>Жиры</span><b id="mFTxt">0 / 0</b></div>
+          <div class="bar"><i class="f" id="mFBar" style="width:0%"></i></div></div>
+        <div class="bar-row"><div class="top"><span>Углеводы</span><b id="mCTxt">0 / 0</b></div>
+          <div class="bar"><i class="c" id="mCBar" style="width:0%"></i></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Добавить приём пищи</h2>
+      <label>Что съели</label><input id="mealName" placeholder="Куриная грудка 200 г">
+      <div class="spacer"></div>
+      <div class="grid">
+        <div><label>Ккал</label><input id="mealKcal" type="number" inputmode="decimal" placeholder="330"></div>
+        <div><label>Цена, ₽</label><input id="mealPrice" type="number" inputmode="decimal" placeholder="150"></div>
+        <div><label>Белки, г</label><input id="mealP" type="number" inputmode="decimal" placeholder="46"></div>
+        <div><label>Жиры, г</label><input id="mealF" type="number" inputmode="decimal" placeholder="4"></div>
+      </div>
+      <div class="spacer"></div>
+      <label>Углеводы, г</label><input id="mealC" type="number" inputmode="decimal" placeholder="0">
+      <div class="spacer"></div>
+      <button class="btn-primary" id="addMeal">Добавить</button>
+    </div>
+
+    <div class="card">
+      <h2>Рекомендации</h2>
+      <div id="advice" class="empty">Заполните параметры на вкладке «Калькулятор»</div>
+    </div>
+
+    <div class="card">
+      <h2>Дневник питания</h2>
+      <div id="mealList" class="empty">Сегодня пусто</div>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-view="calc"><span class="ic">🔥</span>Калькулятор</button>
+  <button data-view="gym"><span class="ic">🏋️</span>Тренажёры</button>
+  <button data-view="food"><span class="ic">🥗</span>Питание</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const TG = window.Telegram?.WebApp;
+let userId = 'local';
+let profile = null;
+let goal = 'maintain';
+let currentExercise = null;
+let exercises = [];
+
+if (TG) {
+  TG.ready(); TG.expand();
+  userId = String(TG.initDataUnsafe?.user?.id || 'local');
+  try { TG.setHeaderColor('#0f1115'); TG.setBackgroundColor('#0f1115'); } catch(e){}
+}
+
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(()=>t.classList.remove('show'), 2000);
+}
+async function api(url, opts){
+  const r = await fetch(url, Object.assign({
+    headers: {'Content-Type':'application/json'}
+  }, opts || {}));
+  const data = await r.json().catch(()=>null);
+  if(!r.ok) throw new Error(data?.error || 'Ошибка сети');
+  return data;
+}
+const num = v => { const n = parseFloat(String(v).replace(',','.')); return isNaN(n)?0:n; };
+
+/* ---------- навигация ---------- */
+const META = {
+  calc: ['Калькулятор','Калории и БЖУ под вашу цель'],
+  gym:  ['Тренажёры','Записывайте вес и повторения'],
+  food: ['Питание','Что съедено, что потрачено, что по бюджету']
+};
+document.querySelectorAll('nav button').forEach(b=>{
+  b.onclick = ()=>{
+    document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    const v = b.dataset.view;
+    document.querySelectorAll('.view').forEach(s=>s.classList.remove('active'));
+    $('view-'+v).classList.add('active');
+    $('title').textContent = META[v][0];
+    $('subtitle').textContent = META[v][1];
+    window.scrollTo(0,0);
+    if(v==='food') loadFood();
+    if(v==='gym') loadPRs();
+  };
+});
+
+/* ---------- вкладка 1 ---------- */
+document.querySelectorAll('#goalChips .chip').forEach(c=>{
+  c.onclick = ()=>{
+    document.querySelectorAll('#goalChips .chip').forEach(x=>x.classList.remove('on'));
+    c.classList.add('on'); goal = c.dataset.goal;
+  };
+});
+
+function renderEnergy(p){
+  if(!p || !p.energy){
+    $('rKcal').textContent='—';$('rP').textContent='—';
+    $('rF').textContent='—';$('rC').textContent='—';
+    return;
+  }
+  const e = p.energy;
+  $('rKcal').textContent = e.target;
+  $('rP').textContent = e.protein;
+  $('rF').textContent = e.fat;
+  $('rC').textContent = e.carbs;
+  $('rBmr').textContent = e.bmr + ' ккал';
+  $('rTdee').textContent = e.tdee + ' ккал';
+  const pk = e.protein*4, fk = e.fat*9, ck = e.carbs*4;
+  const sum = pk+fk+ck || 1;
+  $('pctSplit').textContent =
+    Math.round(pk/sum*100)+'/'+Math.round(fk/sum*100)+'/'+Math.round(ck/sum*100);
+  $('barKcal').style.width = Math.min(100, (e.target/e.tdee)*100).toFixed(0)+'%';
+}
+
+function fillProfileForm(p){
+  if(!p) return;
+  if(p.sex) $('sex').value = p.sex;
+  if(p.age) $('age').value = p.age;
+  if(p.height) $('height').value = p.height;
+  if(p.weight) $('weight').value = p.weight;
+  if(p.activity) $('activity').value = String(p.activity);
+  if(p.budget) $('budget') && ($('budget').value = p.budget);
+  if(p.goal){
+    goal = p.goal;
+    document.querySelectorAll('#goalChips .chip').forEach(x=>
+      x.classList.toggle('on', x.dataset.goal === goal));
+  }
+}
+
+$('saveProfile').onclick = async ()=>{
+  try{
+    profile = await api('/api/profile',{method:'POST',body:JSON.stringify({
+      user_id:userId,
+      sex:$('sex').value,
+      age:num($('age').value),
+      height:num($('height').value),
+      weight:num($('weight').value),
+      activity:num($('activity').value),
+      goal,
+      budget: profile?.budget ?? null
+    })});
+    renderEnergy(profile);
+    toast('Норма рассчитана');
+  }catch(e){ toast(e.message); }
+};
+
+async function loadProfile(){
+  try{
+    profile = await api('/api/profile?user_id='+encodeURIComponent(userId));
+    if(profile){ fillProfileForm(profile); renderEnergy(profile); }
+  }catch(e){}
+}
+
+/* ---------- вкладка 2 ---------- */
+async function loadExercises(){
+  exercises = await api('/api/exercises');
+  const box = $('exGroups'); box.innerHTML = '';
+  exercises.forEach(g=>{
+    const d = document.createElement('div'); d.className='ex-group';
+    d.innerHTML = '<h3>'+g.group+'</h3><div class="ex-list"></div>';
+    const list = d.querySelector('.ex-list');
+    g.items.forEach(it=>{
+      const el = document.createElement('div');
+      el.className='ex'; el.textContent = it.name; el.dataset.id = it.id;
+      el.onclick = ()=> selectExercise(it);
+      list.appendChild(el);
+    });
+    box.appendChild(d);
+  });
+}
+
+async function selectExercise(it){
+  currentExercise = it;
+  document.querySelectorAll('.ex').forEach(e=>
+    e.classList.toggle('on', String(e.dataset.id)===String(it.id)));
+  $('workCard').style.display='block';
+  $('workTitle').textContent = it.name;
+  $('workCard').scrollIntoView({behavior:'smooth', block:'nearest'});
+  await loadSetHistory(it.id);
+}
+
+async function loadSetHistory(exId){
+  const rows = await api(`/api/sets?user_id=${encodeURIComponent(userId)}&exercise_id=${exId}`);
+  const box = $('setHistory');
+  if(!rows.length){ box.className='empty'; box.textContent='Пока ничего не записано'; return; }
+  const best = Math.max(...rows.map(r=>r.weight));
+  box.className='';
+  box.innerHTML = rows.slice(0,10).map(r=>`
+    <div class="set-row">
+      <div><span class="val ${r.weight===best?'pr':''}">${r.weight} кг × ${r.reps}</span>
+        ${r.sets_count>1?`<span class="when"> · ${r.sets_count} подх.</span>`:''}</div>
+      <div class="when">${(r.created_at||'').slice(5,16).replace('T',' ')}</div>
+    </div>`).join('');
+}
+
+$('addSet').onclick = async ()=>{
+  if(!currentExercise) return toast('Сначала выберите тренажёр');
+  const w = num($('setWeight').value), rp = parseInt($('setReps').value);
+  if(!w || !rp) return toast('Укажите вес и повторения');
+  try{
+    await api('/api/sets',{method:'POST',body:JSON.stringify({
+      user_id:userId, exercise_id:currentExercise.id,
+      weight:w, reps:rp, sets_count:parseInt($('setCount').value)||1
+    })});
+    $('setWeight').value=''; $('setReps').value=''; $('setCount').value='1';
+    await loadSetHistory(currentExercise.id);
+    toast('Записано');
+  }catch(e){ toast(e.message); }
+};
+
+async function loadPRs(){
+  const rows = await api('/api/sets/summary?user_id='+encodeURIComponent(userId));
+  const box = $('prList');
+  if(!rows.length){ box.className='empty'; box.textContent='Запишите первый подход'; return; }
+  box.className='';
+  box.innerHTML = rows.slice(0,8).map(r=>`
+    <div class="set-row">
+      <div><div style="font-size:14px">${r.name}</div>
+        <div class="when">объём ${r.volume} кг</div></div>
+      <div class="val pr">${r.max_weight} кг</div>
+    </div>`).join('');
+}
+
+$('toggleCustom').onclick = ()=>{
+  const f = $('customForm');
+  f.style.display = f.style.display==='none' ? 'block' : 'none';
+};
+$('addEx').onclick = async ()=>{
+  const name = $('newExName').value.trim();
+  if(!name) return toast('Введите название');
+  try{
+    await api('/api/exercises',{method:'POST',body:JSON.stringify({
+      name, group_name: $('newExGroup').value.trim() || 'Другое'
+    })});
+    $('newExName').value=''; $('newExGroup').value='';
+    $('customForm').style.display='none';
+    await loadExercises();
+    toast('Тренажёр добавлен');
+  }catch(e){ toast(e.message); }
+};
+
+/* ---------- вкладка 3 ---------- */
+async function loadFood(){
+  const [sum, meals] = await Promise.all([
+    api('/api/meals/summary?user_id='+encodeURIComponent(userId)),
+    api('/api/meals?user_id='+encodeURIComponent(userId))
+  ]);
+  const e = profile?.energy;
+  const target = e ? e.target : 0;
+
+  $('mKcal').textContent = Math.round(sum.kcal);
+  $('mBudget').textContent = Math.round(sum.price)+' ₽';
+  $('mLeft').textContent = e ? Math.round(target - sum.kcal) : '—';
+
+  const pct = (v,t)=> (t? Math.min(100,(v/t)*100):0).toFixed(0)+'%';
+  $('mKcalTxt').textContent = Math.round(sum.kcal)+' / '+target;
+  $('mKcalBar').style.width = pct(sum.kcal,target);
+  if(e){
+    $('mPTxt').textContent = Math.round(sum.protein)+' / '+e.protein;
+    $('mPBar').style.width = pct(sum.protein,e.protein);
+    $('mFTxt').textContent = Math.round(sum.fat)+' / '+e.fat;
+    $('mFBar').style.width = pct(sum.fat,e.fat);
+    $('mCTxt').textContent = Math.round(sum.carbs)+' / '+e.carbs;
+    $('mCBar').style.width = pct(sum.carbs,e.carbs);
+  }
+
+  renderAdvice(sum, e, meals);
+
+  const list = $('mealList');
+  if(!meals.length){ list.className='empty'; list.textContent='Сегодня пусто'; return; }
+  list.className='';
+  list.innerHTML = meals.map(m=>`
+    <div class="meal">
+      <div><div class="nm">${m.name}</div>
+        <div class="sub">${Math.round(m.kcal)} ккал · Б ${Math.round(m.protein)} · Ж ${Math.round(m.fat)} · У ${Math.round(m.carbs)}${m.price?' · '+Math.round(m.price)+' ₽':''}</div></div>
+      <button class="del" data-id="${m.id}">×</button>
+    </div>`).join('');
+  list.querySelectorAll('.del').forEach(b=> b.onclick = async ()=>{
+    await api('/api/meals/'+b.dataset.id,{method:'DELETE'});
+    loadFood();
+  });
+}
+
+function renderAdvice(sum, e, meals){
+  const box = $('advice');
+  if(!e){ box.className='empty'; box.textContent='Заполните параметры на вкладке «Калькулятор»'; return; }
+  const out = [];
+  const left = e.target - sum.kcal;
+
+  if(left > 200) out.push({t:'good',b:'Можно ещё поесть',p:`Осталось ${Math.round(left)} ккал. Доберите белком: творог, курица, рыба.`});
+  else if(left < -200) out.push({t:'danger',b:'Перебор калорий',p:`На ${Math.round(-left)} ккал больше нормы. Следующий приём — овощи и белок.`});
+  else out.push({t:'good',b:'Калории в норме',p:'Держитесь текущего рациона.'});
+
+  if(sum.protein < e.protein*0.7) out.push({t:'warn',b:'Мало белка',p:`Съедено ${Math.round(sum.protein)} из ${e.protein} г. Белок держит мышцы при тренировках.`});
+  if(sum.fat > e.fat) out.push({t:'warn',b:'Много жиров',p:`${Math.round(sum.fat)} г при норме ${e.fat} г.`});
+  if(sum.carbs < e.carbs*0.5) out.push({t:'warn',b:'Мало углеводов',p:'Углеводы нужны для энергии на тренировке.'});
+
+  if(profile?.budget){
+    const allowed = profile.budget;
+    const perDay = sum.price;
+    if(perDay > allowed) out.push({t:'danger',b:'Бюджет превышен',p:`Потрачено ${Math.round(perDay)} ₽ из ${Math.round(allowed)} ₽ в день.`});
+    else out.push({t:'good',b:'В рамках бюджета',p:`Осталось ${Math.round(allowed-perDay)} ₽ на сегодня.`});
+
+    if(meals.length && perDay > 0){
+      const costPerKcal = perDay / (sum.kcal || 1);
+      const costPerProtein = sum.protein > 0 ? perDay / sum.protein : 0;
+      if(costPerProtein > 12) out.push({t:'warn',b:'Дорогой белок',p:'Берите курицу, яйца, творог и рыбу вместо дорогих добавок.'});
+      else if(costPerKcal < 0.35) out.push({t:'good',b:'Экономное питание',p:'Хорошее соотношение цены и калорий.'});
+    }
+  } else {
+    out.push({t:'warn',b:'Не задан бюджет',p:'Укажите дневной бюджет, чтобы видеть траты на питание.'});
+  }
+
+  box.className='';
+  box.innerHTML = out.map(a=>`
+    <div class="adv ${a.t==='good'?'':a.t}"><b>${a.b}</b><p>${a.p}</p></div>`).join('');
+}
+
+$('addMeal').onclick = async ()=>{
+  const name = $('mealName').value.trim();
+  if(!name) return toast('Введите название');
+  try{
+    await api('/api/meals',{method:'POST',body:JSON.stringify({
+      user_id:userId, name,
+      kcal:num($('mealKcal').value), price:num($('mealPrice').value),
+      protein:num($('mealP').value), fat:num($('mealF').value), carbs:num($('mealC').value)
+    })});
+    ['mealName','mealKcal','mealPrice','mealP','mealF','mealC'].forEach(i=>$(i).value='');
+    await loadFood();
+    toast('Добавлено');
+  }catch(e){ toast(e.message); }
+};
+
+/* ---------- старт ---------- */
+(async ()=>{
+  await loadProfile();
+  await loadExercises();
+})();
+</script>
+</body>
+</html>
