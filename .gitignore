@@ -1,0 +1,10 @@
+﻿*.db
+*.db-wal
+*.db-shm
+*.log
+*.err
+__pycache__/
+*.pyc
+.multitool/
+.venv/
+РАЗВЁРТЫВАНИЕ.md
