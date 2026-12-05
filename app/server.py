@@ -127,25 +127,37 @@ def _build_db(path):
     db.close()
 
 
+REQUIRED_TABLES = {"profiles", "users", "exercises", "sets", "meals", "login_attempts"}
+
+
 def init_db():
+    needs_rebuild = False
     try:
         db = sqlite3.connect(DB_PATH)
         check = db.execute("PRAGMA integrity_check").fetchone()
-        db.execute("SELECT COUNT(*) FROM exercises").fetchone()
+        existing = {
+            r[0]
+            for r in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
         db.close()
-        if check and check[0] == "ok":
-            _build_db(DB_PATH)
-            return
+        if not check or check[0] != "ok":
+            needs_rebuild = True
+        elif not REQUIRED_TABLES.issubset(existing):
+            needs_rebuild = True
     except sqlite3.Error:
-        pass
-    quarantine = DB_PATH + ".broken"
-    for suffix in ("", "-wal", "-shm"):
-        src = DB_PATH + suffix
-        if os.path.exists(src):
-            try:
-                os.replace(src, quarantine + suffix)
-            except OSError:
-                os.remove(src)
+        needs_rebuild = True
+
+    if needs_rebuild:
+        for suffix in ("", "-wal", "-shm"):
+            src = DB_PATH + suffix
+            if os.path.exists(src):
+                try:
+                    os.replace(src, DB_PATH + ".old" + suffix)
+                except OSError:
+                    os.remove(src)
+
     _build_db(DB_PATH)
 
 
