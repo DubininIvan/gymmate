@@ -36,6 +36,17 @@ CREATE TABLE IF NOT EXISTS profiles (
     activity REAL, goal TEXT, budget REAL,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS users (
+    user_id TEXT PRIMARY KEY,
+    code TEXT NOT NULL,
+    created_at TEXT,
+    code_updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS login_attempts (
+    user_id TEXT NOT NULL,
+    ts REAL NOT NULL,
+    ok INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS exercises (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
@@ -233,6 +244,117 @@ def get_profile():
     except (TypeError, ValueError):
         result["energy"] = None
     return jsonify(result)
+
+
+ALLOWED_USERS = {"karoline", "slava", "vano"}
+MAX_ATTEMPTS = 5
+WINDOW_SECONDS = 600
+
+
+def validate_code(user_id, code):
+    if user_id not in ALLOWED_USERS:
+        return "Неизвестный профиль"
+    if not code.isdigit() or len(code) != 4:
+        return "Код — 4 цифры"
+    return None
+
+
+def too_many_attempts(db, user_id):
+    import time
+
+    cutoff = time.time() - WINDOW_SECONDS
+    row = db.execute(
+        "SELECT COUNT(*) FROM login_attempts WHERE user_id=? AND ts>? AND ok=0",
+        (user_id, cutoff),
+    ).fetchone()
+    return row[0] >= MAX_ATTEMPTS
+
+
+def log_attempt(db, user_id, ok):
+    import time
+
+    db.execute(
+        "INSERT INTO login_attempts (user_id, ts, ok) VALUES (?, ?, ?)",
+        (user_id, time.time(), 1 if ok else 0),
+    )
+    db.execute(
+        "DELETE FROM login_attempts WHERE ts < ?",
+        (time.time() - 86400,),
+    )
+
+
+@app.get("/api/auth/status")
+def auth_status():
+    db = get_db()
+    rows = db.execute("SELECT user_id FROM users").fetchall()
+    return jsonify({r["user_id"]: True for r in rows})
+
+
+@app.post("/api/auth/login")
+def auth_login():
+    data = request.get_json(force=True) or {}
+    user_id = str(data.get("user_id") or "").strip().lower()
+    code = str(data.get("code") or "").strip()
+    err = validate_code(user_id, code)
+    if err:
+        return jsonify({"error": err}), 400
+
+    db = get_db()
+    if too_many_attempts(db, user_id):
+        return jsonify({"error": "Слишком много попыток. Подождите 10 минут"}), 429
+
+    row = db.execute("SELECT code FROM users WHERE user_id=?", (user_id,)).fetchone()
+    if row is None:
+        db.execute(
+            "INSERT INTO users (user_id, code, created_at, code_updated_at) VALUES (?, ?, ?, ?)",
+            (user_id, code, now(), now()),
+        )
+        log_attempt(db, user_id, True)
+        db.commit()
+        return jsonify({"ok": True, "created": True})
+
+    if row["code"] != code:
+        log_attempt(db, user_id, False)
+        db.commit()
+        return jsonify({"error": "Неверный код"}), 401
+
+    log_attempt(db, user_id, True)
+    db.commit()
+    return jsonify({"ok": True, "created": False})
+
+
+@app.post("/api/auth/change-code")
+def change_code():
+    data = request.get_json(force=True) or {}
+    user_id = str(data.get("user_id") or "").strip().lower()
+    old = str(data.get("old_code") or "").strip()
+    new = str(data.get("new_code") or "").strip()
+
+    err = validate_code(user_id, new)
+    if err:
+        return jsonify({"error": "Новый код — 4 цифры"}), 400
+
+    db = get_db()
+    if too_many_attempts(db, user_id):
+        return jsonify({"error": "Слишком много попыток. Подождите 10 минут"}), 429
+
+    row = db.execute("SELECT code FROM users WHERE user_id=?", (user_id,)).fetchone()
+    if row is None:
+        return jsonify({"error": "Профиль ещё не создан"}), 404
+    if row["code"] != old:
+        log_attempt(db, user_id, False)
+        db.commit()
+        return jsonify({"error": "Текущий код неверный"}), 401
+    if old == new:
+        return jsonify({"error": "Новый код совпадает со старым"}), 400
+
+    db.execute(
+        "UPDATE users SET code=?, code_updated_at=? WHERE user_id=?",
+        (new, now(), user_id),
+    )
+    log_attempt(db, user_id, True)
+    db.commit()
+    return jsonify({"ok": True})
 
 
 @app.get("/api/exercises")

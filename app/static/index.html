@@ -295,12 +295,53 @@ nav button.on{color:var(--accent)}
       <div id="mealList" class="empty">Сегодня пусто</div>
     </div>
   </section>
+
+  <!-- ВКЛАДКА 4: НАСТРОЙКИ -->
+  <section id="view-settings" class="view">
+    <div class="card">
+      <h2>Профиль</h2>
+      <div class="set-row">
+        <div><div style="font-weight:600" id="setWho">—</div>
+          <div class="when">Личный профиль</div></div>
+        <button class="btn-ghost btn-small" id="btnSwitch">Сменить</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Смена кода</h2>
+      <div id="codeForm">
+        <label>Текущий код</label>
+        <input id="oldCode" type="password" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off">
+        <div class="spacer"></div>
+        <label>Новый код</label>
+        <input id="newCode" type="password" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off">
+        <div class="spacer"></div>
+        <label>Повторите новый код</label>
+        <input id="newCode2" type="password" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off">
+        <div class="spacer"></div>
+        <button class="btn-primary" id="btnChangeCode">Сменить код</button>
+        <p class="gate-hint" id="codeMsg" style="min-height:18px"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Данные</h2>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 12px">
+        Код из 4 цифр защищает записи от чужих глаз. Если забыли код — его можно
+        посмотреть в настройках на другом вашем устройстве, где вход выполнен.
+      </p>
+      <button class="btn-ghost" id="btnExport" style="width:100%">Выгрузить мои данные</button>
+      <div class="spacer"></div>
+      <button class="btn-ghost" id="btnLogout" style="width:100%;color:var(--danger)">Выйти из профиля</button>
+    </div>
+  </section>
 </main>
 
 <nav>
   <button class="on" data-view="calc"><span class="ic">🔥</span>Калькулятор</button>
   <button data-view="gym"><span class="ic">🏋️</span>Тренажёры</button>
   <button data-view="food"><span class="ic">🥗</span>Питание</button>
+  <button data-view="settings"><span class="ic">⚙️</span>Настройки</button>
 </nav>
 <div class="toast" id="toast"></div>
 
@@ -358,20 +399,20 @@ function renderGate(selected){
   $('gateGo').textContent = 'Ввести код';
 }
 
-function gateSubmit(){
+async function gateSubmit(){
   const who = $('gateGo').dataset.who;
   const code = $('gateCode').value.trim();
   if (!who) { $('gateHint').textContent = 'Выберите, кто вы'; return; }
   if (!/^\d{4}$/.test(code)) { $('gateHint').textContent = 'Код — 4 цифры'; return; }
-
-  const users = getUsers();
-  const saved = users[who];
-  if (saved) {
-    if (saved !== code) { $('gateHint').textContent = 'Неверный код'; return; }
-  } else {
-    users[who] = code; saveUsers(users);
+  $('gateGo').disabled = true;
+  try {
+    await api('/api/auth/login', {method:'POST', body: JSON.stringify({user_id: who, code})});
+    applyLogin(who, code);
+  } catch(e) {
+    $('gateHint').textContent = e.message;
+  } finally {
+    $('gateGo').disabled = false;
   }
-  applyLogin(who, code);
 }
 
 function applyLogin(who, code){
@@ -380,6 +421,7 @@ function applyLogin(who, code){
   userKey = code;
   localStorage.setItem(KEY_USER, who);
   $('whoName').textContent = person.av + ' ' + person.name;
+  $('setWho').textContent = person.av + ' ' + person.name;
   $('gate').classList.add('hide');
   profile = null;
   goal = 'maintain';
@@ -391,6 +433,9 @@ function applyLogin(who, code){
 
 function logout(){
   localStorage.removeItem(KEY_USER);
+  userId = null; userKey = null; profile = null;
+  ['oldCode','newCode','newCode2'].forEach(i => { if($(i)) $(i).value=''; });
+  $('codeMsg').textContent = '';
   renderGate('');
   $('gate').classList.remove('hide');
 }
@@ -399,12 +444,57 @@ $('gateGo').onclick = gateSubmit;
 $('gateCode').addEventListener('keydown', e => { if (e.key === 'Enter') gateSubmit(); });
 $('whoBtn').onclick = () => { renderGate(userId || ''); $('gate').classList.remove('hide'); };
 
+/* ---------- настройки ---------- */
+$('btnChangeCode').onclick = async ()=>{
+  const oldCode = $('oldCode').value.trim();
+  const n1 = $('newCode').value.trim();
+  const n2 = $('newCode2').value.trim();
+  const msg = $('codeMsg');
+  msg.style.color = 'var(--danger)';
+  msg.textContent = '';
+  if (!/^\d{4}$/.test(oldCode) || !/^\d{4}$/.test(n1)) { msg.textContent = 'Код — 4 цифры'; return; }
+  if (n1 !== n2) { msg.textContent = 'Новые коды не совпадают'; return; }
+  if (n1 === oldCode) { msg.textContent = 'Новый код совпадает с текущим'; return; }
+  $('btnChangeCode').disabled = true;
+  try {
+    await api('/api/auth/change-code', {method:'POST', body: JSON.stringify({
+      user_id: userId, old_code: oldCode, new_code: n1
+    })});
+    userKey = n1;
+    ['oldCode','newCode','newCode2'].forEach(i => $(i).value = '');
+    msg.style.color = 'var(--accent)';
+    msg.textContent = 'Код изменён';
+    setTimeout(()=>{ msg.textContent=''; }, 3000);
+  } catch(e) {
+    msg.textContent = e.message;
+  } finally {
+    $('btnChangeCode').disabled = false;
+  }
+};
+
+$('btnSwitch').onclick = () => { renderGate(userId || ''); $('gate').classList.remove('hide'); };
+$('btnLogout').onclick = logout;
+
+$('btnExport').onclick = async ()=>{
+  try {
+    const data = await api('/api/export?user_id=' + encodeURIComponent(userId));
+    const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ksv-' + userId + '.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('Файл сохранён');
+  } catch(e) { toast(e.message); }
+};
+
 
 /* ---------- навигация ---------- */
 const META = {
   calc: ['Калькулятор','Калории и БЖУ под вашу цель'],
   gym:  ['Тренажёры','Записывайте вес и повторения'],
-  food: ['Питание','Что съедено, что потрачено, что по бюджету']
+  food: ['Питание','Что съедено, что потрачено, что по бюджету'],
+  settings: ['Настройки','Профиль и смена кода']
 };
 document.querySelectorAll('nav button').forEach(b=>{
   b.onclick = ()=>{
