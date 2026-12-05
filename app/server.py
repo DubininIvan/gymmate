@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime
 
 from flask import Flask, g, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(BASE_DIR, "data")
@@ -113,8 +114,8 @@ DEFAULT_EXERCISES = [
 ]
 
 
-def init_db():
-    db = sqlite3.connect(DB_PATH)
+def _build_db(path):
+    db = sqlite3.connect(path)
     db.executescript(SCHEMA)
     cur = db.execute("SELECT COUNT(*) FROM exercises")
     if cur.fetchone()[0] == 0:
@@ -124,6 +125,35 @@ def init_db():
         )
     db.commit()
     db.close()
+
+
+def init_db():
+    try:
+        db = sqlite3.connect(DB_PATH)
+        check = db.execute("PRAGMA integrity_check").fetchone()
+        db.execute("SELECT COUNT(*) FROM exercises").fetchone()
+        db.close()
+        if check and check[0] == "ok":
+            _build_db(DB_PATH)
+            return
+    except sqlite3.Error:
+        pass
+    quarantine = DB_PATH + ".broken"
+    for suffix in ("", "-wal", "-shm"):
+        src = DB_PATH + suffix
+        if os.path.exists(src):
+            try:
+                os.replace(src, quarantine + suffix)
+            except OSError:
+                os.remove(src)
+    _build_db(DB_PATH)
+
+
+@app.errorhandler(Exception)
+def handle_error(exc):
+    if isinstance(exc, HTTPException):
+        return exc
+    return jsonify({"error": f"{type(exc).__name__}: {exc}"}), 500
 
 
 def now():
