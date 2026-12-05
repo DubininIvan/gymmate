@@ -136,6 +136,19 @@ nav button.on{color:var(--accent)}
 .link{color:var(--accent2);text-align:center;font-size:13px;display:block;
   margin-top:14px;cursor:pointer;text-decoration:none}
 .hidden{display:none !important}
+.food-results{max-height:290px;overflow-y:auto;margin-top:4px}
+.food-results:empty{display:none}
+.food-item{display:flex;justify-content:space-between;gap:10px;padding:10px 2px;
+  border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
+.food-item:last-child{border-bottom:none}
+.food-item .fsub{font-size:11.5px;color:var(--muted);margin-top:2px}
+.food-item .fcal{color:var(--accent);font-weight:600;white-space:nowrap;font-size:13px}
+.food-item:active{background:rgba(255,255,255,.04)}
+.picked{display:flex;justify-content:space-between;align-items:start;gap:10px;
+  padding:11px 12px;background:var(--card2);border-radius:12px;margin-bottom:10px}
+.picked .nm{font-weight:600;font-size:14.5px}
+.picked .sub{color:var(--muted);font-size:12px;margin-top:2px}
+.calc-line{font-size:13px;color:var(--accent);text-align:center;min-height:18px}
 .mini{font-size:12px;color:var(--muted);text-align:center;margin-top:12px;line-height:1.5}
 </style>
 </head>
@@ -219,9 +232,6 @@ nav button.on{color:var(--accent)}
         <div class="chip on" data-goal="maintain">Поддержание</div>
         <div class="chip" data-goal="bulk">Набор массы</div>
       </div>
-      <label>Бюджет на питание в день, ₽</label>
-      <input id="budget" type="number" inputmode="decimal">
-      <div class="spacer"></div>
       <button class="btn-primary" id="saveProfile">Рассчитать</button>
     </div>
 
@@ -248,6 +258,8 @@ nav button.on{color:var(--accent)}
   <section id="view-gym" class="view">
     <div class="card">
       <h2>Выберите тренажёр</h2>
+      <input id="exSearch" placeholder="Поиск тренажёра" autocomplete="off">
+      <div class="spacer"></div>
       <div id="exGroups"></div>
       <button class="btn-ghost btn-small" id="toggleCustom" style="width:100%">+ Добавить свой тренажёр</button>
       <div id="customForm" style="display:none;margin-top:10px">
@@ -262,8 +274,13 @@ nav button.on{color:var(--accent)}
 
     <div class="card" id="workCard" style="display:none">
       <h2 id="workTitle">Запись подхода</h2>
+      <label>С отягощением или свой вес</label>
+      <div class="chips" id="loadChips">
+        <div class="chip on" data-load="weight">Со снарядом</div>
+        <div class="chip" data-load="body">Собственный вес</div>
+      </div>
       <div class="grid">
-        <div><label>Вес, кг</label><input id="setWeight" type="number" inputmode="decimal" placeholder="60"></div>
+        <div id="weightBox"><label>Вес, кг</label><input id="setWeight" type="number" inputmode="decimal" placeholder="60"></div>
         <div><label>Повторения</label><input id="setReps" type="number" inputmode="numeric" placeholder="10"></div>
       </div>
       <div class="spacer"></div>
@@ -274,6 +291,11 @@ nav button.on{color:var(--accent)}
       <div class="spacer"></div>
       <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px">Последние записи</div>
       <div id="setHistory" class="empty">Пока ничего не записано</div>
+    </div>
+
+    <div class="card">
+      <h2>Журнал по дням</h2>
+      <div id="dayList" class="empty">Пока нет записей</div>
     </div>
 
     <div class="card">
@@ -289,7 +311,7 @@ nav button.on{color:var(--accent)}
       <div class="kpis">
         <div class="kpi kcal"><div class="v" id="mKcal">0</div><div class="l">ккал съедено</div></div>
         <div class="kpi p"><div class="v" id="mLeft">—</div><div class="l">осталось</div></div>
-        <div class="kpi c"><div class="v" id="mBudget">0 ₽</div><div class="l">потрачено</div></div>
+        <div class="kpi c"><div class="v" id="mPortion">—</div><div class="l">норма</div></div>
       </div>
       <div class="bars">
         <div class="bar-row"><div class="top"><span>Калории</span><b id="mKcalTxt">0 / 0</b></div>
@@ -305,23 +327,43 @@ nav button.on{color:var(--accent)}
 
     <div class="card">
       <h2>Добавить приём пищи</h2>
-      <label>Что съели</label><input id="mealName" placeholder="Куриная грудка 200 г">
-      <div class="spacer"></div>
-      <div class="grid">
-        <div><label>Ккал</label><input id="mealKcal" type="number" inputmode="decimal" placeholder="330"></div>
-        <div><label>Цена, ₽</label><input id="mealPrice" type="number" inputmode="decimal" placeholder="150"></div>
-        <div><label>Белки, г</label><input id="mealP" type="number" inputmode="decimal" placeholder="46"></div>
-        <div><label>Жиры, г</label><input id="mealF" type="number" inputmode="decimal" placeholder="4"></div>
-      </div>
-      <div class="spacer"></div>
-      <label>Углеводы, г</label><input id="mealC" type="number" inputmode="decimal" placeholder="0">
-      <div class="spacer"></div>
-      <button class="btn-primary" id="addMeal">Добавить</button>
-    </div>
+      <label>Поиск блюда</label>
+      <input id="foodSearch" placeholder="Например, куриная грудка" autocomplete="off">
+      <div id="foodResults" class="food-results"></div>
 
-    <div class="card">
-      <h2>Рекомендации</h2>
-      <div id="advice" class="empty">Заполните параметры на вкладке «Калькулятор»</div>
+      <div id="foodPicked" class="hidden">
+        <div class="picked">
+          <div>
+            <div class="nm" id="pickedName">—</div>
+            <div class="sub" id="pickedInfo">—</div>
+          </div>
+          <button class="del" id="pickedClear">×</button>
+        </div>
+        <div class="chips" id="unitChips">
+          <div class="chip on" data-unit="g">В граммах</div>
+          <div class="chip" data-unit="p">В порциях</div>
+        </div>
+        <label id="amountLabel">Количество, г</label>
+        <input id="foodAmount" type="number" inputmode="decimal" placeholder="100">
+        <div class="spacer"></div>
+        <div class="calc-line" id="foodCalc">—</div>
+        <div class="spacer"></div>
+        <button class="btn-primary" id="addMeal">Добавить</button>
+      </div>
+
+      <button class="btn-ghost btn-small" id="toggleManual" style="width:100%;margin-top:10px">+ Добавить вручную</button>
+      <div id="manualForm" class="hidden" style="margin-top:10px">
+        <label>Название</label><input id="mealName">
+        <div class="spacer"></div>
+        <div class="grid">
+          <div><label>Ккал</label><input id="mealKcal" type="number" inputmode="decimal"></div>
+          <div><label>Белки, г</label><input id="mealP" type="number" inputmode="decimal"></div>
+          <div><label>Жиры, г</label><input id="mealF" type="number" inputmode="decimal"></div>
+          <div><label>Углеводы, г</label><input id="mealC" type="number" inputmode="decimal"></div>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn-primary" id="addManual">Добавить</button>
+      </div>
     </div>
 
     <div class="card">
@@ -395,20 +437,119 @@ const STORE = 'ksv_data_v2';
 const SESSION = 'ksv_session_v2';
 
 const DEFAULT_EXERCISES = [
-  ['Жим штанги лёжа','Грудь'],['Жим гантелей лёжа','Грудь'],['Жим в тренажёре сидя','Грудь'],
-  ['Разводка гантелей','Грудь'],['Сведение в кроссовере','Грудь'],['Отжимания на брусьях','Грудь'],
-  ['Тяга штанги в наклоне','Спина'],['Тяга верхнего блока','Спина'],['Тяга горизонтального блока','Спина'],
-  ['Становая тяга','Спина'],['Подтягивания','Спина'],['Тяга гантели одной рукой','Спина'],
-  ['Приседания со штангой','Ноги'],['Жим ногами в тренажёре','Ноги'],['Разгибание ног в тренажёре','Ноги'],
-  ['Сгибание ног в тренажёре','Ноги'],['Выпады с гантелями','Ноги'],['Подъём на носки в тренажёре','Ноги'],
-  ['Жим штанги стоя','Плечи'],['Махи гантелями в стороны','Плечи'],['Тяга к подбородку','Плечи'],
-  ['Разведение в тренажёре Peck-Deck','Плечи'],
-  ['Сгибание рук со штангой','Руки'],['Сгибание рук на скамье Скотта','Руки'],
-  ['Французский жим лёжа','Руки'],['Разгибание рук на блоке','Руки'],
-  ['Скручивания на пресс','Пресс'],['Подъём ног в висе','Пресс'],['Планка','Пресс'],
-  ['Гребной тренажёр','Кардио'],['Беговая дорожка','Кардио'],
-  ['Велотренажёр','Кардио'],['Эллиптический тренажёр','Кардио']
+  ['Жим штанги лёжа','Грудь',0],['Жим гантелей лёжа','Грудь',0],['Жим в тренажёре сидя','Грудь',0],
+  ['Жим в тренажёре лёжа','Грудь',0],['Разводка гантелей лёжа','Грудь',0],['Сведение в кроссовере','Грудь',0],
+  ['Бабочка Peck-Deck','Грудь',0],['Отжимания от пола','Грудь',1],['Отжимания на брусьях','Грудь',1],
+  ['Отжимания с широкой постановкой','Грудь',1],['Жим Свенда','Грудь',0],['Пуловер с гантелью','Грудь',0],
+  ['Тяга штанги в наклоне','Спина',0],['Тяга штанги Т-грифа','Спина',0],['Тяга верхнего блока','Спина',0],
+  ['Тяга горизонтального блока','Спина',0],['Тяга нижнего блока к поясу','Спина',0],['Становая тяга','Спина',0],
+  ['Румынская тяга','Спина',0],['Подтягивания','Спина',1],['Подтягивания обратным хватом','Спина',1],
+  ['Тяга гантели одной рукой','Спина',0],['Шраги с гантелями','Спина',0],['Гиперэкстензия','Спина',1],
+  ['Приседания со штангой','Ноги',0],['Приседания в Смите','Ноги',0],['Фронтальные приседания','Ноги',0],
+  ['Жим ногами в тренажёре','Ноги',0],['Разгибание ног в тренажёре','Ноги',0],['Сгибание ног в тренажёре','Ноги',0],
+  ['Выпады с гантелями','Ноги',0],['Выпады с штангой','Ноги',0],['Болгарские выпады','Ноги',0],
+  ['Подъём на носки в тренажёре','Ноги',0],['Приседания с собственным весом','Ноги',1],
+  ['Зашагивания на платформу','Ноги',1],['Ягодичный мост','Ноги',1],['Отведение ноги в кроссовере','Ноги',0],
+  ['Жим штанги стоя','Плечи',0],['Жим гантелей сидя','Плечи',0],['Жим в тренажёре на плечи','Плечи',0],
+  ['Махи гантелями в стороны','Плечи',0],['Махи в кроссовере в стороны','Плечи',0],['Тяга к подбородку','Плечи',0],
+  ['Разведение в тренажёре Peck-Deck','Плечи',0],['Обратные разведения в наклоне','Плечи',0],
+  ['Сгибание рук со штангой','Руки',0],['Сгибание рук с гантелями','Руки',0],['Молотковые сгибания','Руки',0],
+  ['Сгибание рук на скамье Скотта','Руки',0],['Сгибание рук на блоке','Руки',0],['Подтягивания узким хватом','Руки',1],
+  ['Французский жим лёжа','Руки',0],['Французский жим стоя','Руки',0],['Разгибание рук на блоке','Руки',0],
+  ['Разгибание руки с гантелью','Руки',0],['Отжимания узким хватом','Руки',1],['Обратные отжимания от скамьи','Руки',1],
+  ['Скручивания на пресс','Пресс',1],['Подъём ног в висе','Пресс',1],['Планка','Пресс',1],
+  ['Боковая планка','Пресс',1],['Велосипед','Пресс',1],['Скручивания на римском стуле','Пресс',1],
+  ['Наклоны в стороны с гантелью','Пресс',0],['Ролик для пресса','Пресс',1],
+  ['Беговая дорожка','Кардио',1],['Велотренажёр','Кардио',1],['Эллиптический тренажёр','Кардио',1],
+  ['Гребной тренажёр','Кардио',1],['Степпер','Кардио',1],['Скакалка','Кардио',1],['Берпи','Кардио',1]
 ];
+
+const FOODS = [
+  ['Куриная грудка','Мясо',165,31,3.6,0,220],
+  ['Куриное бедро','Мясо',209,26,10.9,0,180],
+  ['Курица целиком','Мясо',190,27,8,0,250],
+  ['Индейка филе','Мясо',104,19,2.7,0,220],
+  ['Говядина отварная','Мясо',254,25,16,0,250],
+  ['Говядина тушёная','Мясо',232,27,13,0,250],
+  ['Свинина отварная','Мясо',375,22,33,0,300],
+  ['Баранина отварная','Мясо',291,25,21,0,300],
+  ['Печень куриная','Мясо',137,19,5,1,300],
+  ['Фарш говяжий','Мясо',250,20,17,0,250],
+  ['Котлета мясная','Готовое',250,18,17,7,180],
+  ['Сосиски','Мясо',301,12,26,2,150],
+  ['Колбаса варёная','Мясо',257,12,23,1,150],
+  ['Лосось','Рыба',208,20,13,0,180],
+  ['Скумбрия','Рыба',191,18,13,0,180],
+  ['Треска','Рыба',82,18,0.7,0,180],
+  ['Тунец консервированный','Рыба',116,25,1,0,180],
+  ['Сельдь','Рыба',248,17,19,0,180],
+  ['Минтай','Рыба',72,16,0.9,0,180],
+  ['Креветки','Рыба',95,21,1,0,180],
+  ['Яйцо куриное','Яйца',155,13,11,1,100],
+  ['Яичный белок','Яйца',52,11,0,0,100],
+  ['Омлет','Готовое',184,11,14,2,120],
+  ['Молоко 2,5%','Молочное',52,2.8,2.5,4.7,100],
+  ['Кефир 1%','Молочное',40,2.8,1,4,100],
+  ['Творог 5%','Молочное',121,17,5,1.8,220],
+  ['Творог обезжиренный','Молочное',71,16,0.5,1.8,220],
+  ['Йогурт натуральный','Молочное',59,3.5,3.2,4.7,150],
+  ['Сыр твёрдый','Молочное',364,25,29,2,600],
+  ['Сметана 15%','Молочное',160,2.6,15,3,200],
+  ['Рис отварной','Крупы',116,6.7,0.7,23,100],
+  ['Гречка отварная','Крупы',110,4.2,1.1,21,100],
+  ['Овсянка на воде','Крупы',88,3,1.7,15,100],
+  ['Паста отварная','Крупы',158,5.8,0.9,31,110],
+  ['Картофель отварной','Овощи',82,2,0.4,17,90],
+  ['Картофель фри','Готовое',312,3.4,15,41,120],
+  ['Пюре картофельное','Готовое',106,2,4.2,14,100],
+  ['Хлеб белый','Хлеб',265,8,3.2,49,60],
+  ['Хлеб чёрный','Хлеб',210,6.6,1.2,40,60],
+  ['Батон','Хлеб',262,7.5,2.9,50,60],
+  ['Пельмени','Готовое',275,11,14,28,350],
+  ['Плов','Готовое',197,6,6,29,250],
+  ['Борщ','Готовое',46,1.5,1.9,5.5,60],
+  ['Суп куриный','Готовое',42,3,1.8,3.5,60],
+  ['Салат овощной','Готовое',60,1.2,4.5,3.5,150],
+  ['Греческий салат','Готовое',140,3,12,4,350],
+  ['Оливье','Готовое',198,4,15,12,280],
+  ['Шаурма','Готовое',215,12,11,17,250],
+  ['Пицца','Готовое',266,11,10,33,600],
+  ['Бургер','Готовое',295,15,14,27,400],
+  ['Помидор','Овощи',20,1.1,0.2,3.8,120],
+  ['Огурец','Овощи',15,0.8,0.1,2.8,80],
+  ['Морковь','Овощи',35,1.3,0.1,7,40],
+  ['Капуста','Овощи',28,1.8,0.1,4.7,40],
+  ['Перец болгарский','Овощи',27,1.3,0.1,5.3,150],
+  ['Брокколи','Овощи',34,2.8,0.4,6.6,200],
+  ['Огурец маринованный','Овощи',16,0.8,0.1,2.6,150],
+  ['Банан','Фрукты',96,1.5,0.2,21,90],
+  ['Яблоко','Фрукты',52,0.4,0.2,14,110],
+  ['Апельсин','Фрукты',47,0.9,0.1,12,120],
+  ['Виноград','Фрукты',69,0.6,0.2,17,150],
+  ['Груша','Фрукты',57,0.4,0.1,15,140],
+  ['Арбуз','Фрукты',30,0.6,0.1,7.5,30],
+  ['Грецкий орех','Орехи',654,15,65,14,1000],
+  ['Миндаль','Орехи',579,21,50,22,1000],
+  ['Арахис','Орехи',588,26,45,16,700],
+  ['Масло сливочное','Жиры',717,0.8,81,0.8,900],
+  ['Масло оливковое','Жиры',884,0,100,0,800],
+  ['Майонез','Жиры',680,1,67,3,250],
+  ['Творожный сыр','Молочное',288,6,27,3,500],
+  ['Протеин (порция)','Спортпит',380,75,5,8,2500],
+  ['Батончик протеиновый','Спортпит',350,30,10,30,150],
+  ['Гейнер (порция)','Спортпит',380,20,5,65,1800],
+  ['Шоколад молочный','Сладкое',535,7,30,58,600],
+  ['Печенье','Сладкое',417,5,16,63,200],
+  ['Пирожное','Сладкое',380,5,20,45,150],
+  ['Мёд','Сладкое',304,0.3,0,82,600],
+  ['Сахар','Сладкое',387,0,0,100,70],
+  ['Кофе с молоком','Напитки',35,1.8,1.5,3.5,150],
+  ['Чай без сахара','Напитки',1,0,0,0,0],
+  ['Сок апельсиновый','Напитки',45,0.7,0.2,10,120],
+  ['Кола','Напитки',42,0,0,10.6,100],
+  ['Вода','Напитки',0,0,0,0,0]
+];
+
 
 let db = null;
 let current = null;
@@ -417,7 +558,7 @@ let currentExercise = null;
 
 /* ---------- хранилище ---------- */
 function emptyDB(){
-  return {exercises: DEFAULT_EXERCISES.map((e,i)=>({id:i+1, name:e[0], group:e[1], custom:false})),
+  return {exercises: DEFAULT_EXERCISES.map((e,i)=>({id:i+1, name:e[0], group:e[1], bw:!!e[2], custom:false})),
           nextEx: DEFAULT_EXERCISES.length+1, users: {}};
 }
 function loadDB(){
@@ -565,7 +706,7 @@ function resetViews(){
   if (u && u.profile) fillProfileForm(u.profile);
   else {
     $('sex').value='m'; $('age').value=25; $('height').value=180; $('weight').value=80;
-    $('activity').value='1.375'; $('budget').value='';
+    $('activity').value='1.375';
     setGoal('maintain');
   }
 }
@@ -599,7 +740,6 @@ function fillProfileForm(p){
   if (p.height) $('height').value = p.height;
   if (p.weight) $('weight').value = p.weight;
   if (p.activity) $('activity').value = String(p.activity);
-  $('budget').value = p.budget || '';
   setGoal(p.goal || 'maintain');
 }
 
@@ -625,7 +765,7 @@ $('saveProfile').onclick = () => {
   u.profile = {
     sex: $('sex').value, age: a, height: h, weight: w,
     activity: num($('activity').value) || 1.375,
-    goal, budget: num($('budget').value) || null
+    goal
   };
   saveDB();
   renderEnergy(u.profile);
@@ -634,11 +774,19 @@ $('saveProfile').onclick = () => {
 
 /* ---------- вкладка 2 ---------- */
 function loadExercises(){
+  const q = ($('exSearch').value || '').trim().toLowerCase();
   const groups = {};
-  db.exercises.forEach(e => (groups[e.group] = groups[e.group] || []).push(e));
+  db.exercises
+    .filter(e => !q || e.name.toLowerCase().includes(q) || e.group.toLowerCase().includes(q))
+    .forEach(e => (groups[e.group] = groups[e.group] || []).push(e));
   const box = $('exGroups');
   box.innerHTML = '';
-  Object.keys(groups).forEach(g => {
+  const keys = Object.keys(groups);
+  if (!keys.length) {
+    box.innerHTML = '<div class="empty">Ничего не найдено</div>';
+    return;
+  }
+  keys.forEach(g => {
     const d = document.createElement('div');
     d.className = 'ex-group';
     d.innerHTML = `<h3>${g}</h3><div class="ex-list"></div>`;
@@ -652,6 +800,9 @@ function loadExercises(){
       list.appendChild(el);
     });
     box.appendChild(d);
+  });
+  document.querySelectorAll('.ex').forEach(el => {
+    if (currentExercise && String(el.dataset.id) === String(currentExercise.id)) el.classList.add('on');
   });
 }
 
@@ -671,11 +822,11 @@ function loadSetHistory(){
   if (!u || !currentExercise) return;
   const rows = u.sets.filter(s => s.exId === currentExercise.id).slice().reverse().slice(0,10);
   if (!rows.length) { box.className = 'empty'; box.textContent = 'Пока ничего не записано'; return; }
-  const best = Math.max(...rows.map(r => r.weight));
+  const best = Math.max(...rows.filter(r => !r.bw).map(r => r.weight), 0);
   box.className = '';
   box.innerHTML = rows.map(r => `
     <div class="set-row">
-      <div><span class="val ${r.weight===best?'pr':''}">${r.weight} кг × ${r.reps}</span>
+      <div><span class="val ${(!r.bw && r.weight===best && best>0)?'pr':''}">${r.bw ? 'свой вес' : r.weight + ' кг'} × ${r.reps}</span>
         ${r.sets>1?`<span class="when"> · ${r.sets} подх.</span>`:''}</div>
       <div class="when">${fmtShort(r.at)}</div>
     </div>`).join('');
@@ -685,22 +836,81 @@ function fmtShort(iso){
   return (iso || '').slice(5,16).replace('T',' ');
 }
 
+let loadMode = 'weight';
+document.querySelectorAll('#loadChips .chip').forEach(c => {
+  c.onclick = () => {
+    document.querySelectorAll('#loadChips .chip').forEach(x => x.classList.remove('on'));
+    c.classList.add('on');
+    loadMode = c.dataset.load;
+    const isBw = loadMode === 'body';
+    $('weightBox').style.display = isBw ? 'none' : '';
+    $('setWeight').value = isBw ? '' : $('setWeight').value;
+  };
+});
+
 $('addSet').onclick = () => {
   const u = userData();
   if (!u) return;
   if (!currentExercise) { toast('Сначала выберите тренажёр'); return; }
-  const w = num($('setWeight').value), rp = parseInt($('setReps').value);
-  if (!w || !rp) { toast('Укажите вес и повторения'); return; }
+  const bw = loadMode === 'body';
+  const w = bw ? 0 : num($('setWeight').value);
+  const rp = parseInt($('setReps').value);
+  if (!bw && !w) { toast('Укажите вес'); return; }
+  if (!rp) { toast('Укажите повторения'); return; }
   u.sets.push({
     exId: currentExercise.id, name: currentExercise.name,
-    weight: w, reps: rp, sets: parseInt($('setCount').value) || 1, at: nowIso()
+    weight: w, bw: bw, reps: rp,
+    sets: parseInt($('setCount').value) || 1, at: nowIso()
   });
   saveDB();
   $('setWeight').value = ''; $('setReps').value = ''; $('setCount').value = '1';
   loadSetHistory();
   loadPRs();
+  loadDays();
   toast('Записано');
 };
+
+function loadDays(){
+  const u = userData();
+  const box = $('dayList');
+  if (!box) return;
+  if (!u || !u.sets.length) { box.className = 'empty'; box.textContent = 'Пока нет записей'; return; }
+
+  const byDay = {};
+  u.sets.forEach(s => {
+    const d = (s.at || '').slice(0,10);
+    (byDay[d] = byDay[d] || []).push(s);
+  });
+
+  const days = Object.keys(byDay).sort().reverse();
+  box.className = '';
+  box.innerHTML = days.map(d => {
+    const items = byDay[d];
+    const byEx = {};
+    items.forEach(s => {
+      const a = byEx[s.exId] = byEx[s.exId] || {name:s.name, list:[]};
+      a.list.push(s);
+    });
+    const rows = Object.values(byEx).map(g => {
+      const parts = g.list.map(s => `${s.bw ? 'свой вес' : s.weight + ' кг'} × ${s.reps}${s.sets > 1 ? ' (' + s.sets + ' подх.)' : ''}`);
+      return `<div class="set-row" style="padding:7px 0">
+        <div style="font-size:13.5px">${g.name}</div>
+        <div class="when" style="text-align:right">${parts.join('<br>')}</div>
+      </div>`;
+    }).join('');
+    return `<div style="margin-bottom:14px">
+      <div style="font-size:12px;color:var(--muted);text-transform:uppercase;
+        letter-spacing:.6px;font-weight:600;margin-bottom:4px">${fmtDay(d)}</div>
+      ${rows}</div>`;
+  }).join('');
+}
+
+function fmtDay(d){
+  const [y,m,dd] = d.split('-');
+  const months = ['января','февраля','марта','апреля','мая','июня',
+                  'июля','августа','сентября','октября','ноября','декабря'];
+  return `${Number(dd)} ${months[Number(m)-1]} ${y}`;
+}
 
 function loadPRs(){
   const u = userData();
@@ -708,19 +918,25 @@ function loadPRs(){
   if (!u || !u.sets.length) { box.className='empty'; box.textContent='Запишите первый подход'; return; }
   const agg = {};
   u.sets.forEach(s => {
-    const a = agg[s.exId] = agg[s.exId] || {name:s.name, max:0, volume:0};
-    a.max = Math.max(a.max, s.weight);
-    a.volume += s.weight * s.reps * s.sets;
+    const a = agg[s.exId] = agg[s.exId] || {name:s.name, max:0, reps:0, bw:false};
+    if (s.bw) { a.bw = true; a.reps = Math.max(a.reps, s.reps); }
+    else { a.max = Math.max(a.max, s.weight); a.reps = Math.max(a.reps, s.reps); }
   });
-  const rows = Object.values(agg).sort((a,b) => b.max - a.max).slice(0,8);
+  const rows = Object.values(agg).sort((a,b) => (b.max - a.max) || (b.reps - a.reps)).slice(0,8);
   box.className = '';
   box.innerHTML = rows.map(r => `
     <div class="set-row">
       <div><div style="font-size:14px">${r.name}</div>
-        <div class="when">объём ${Math.round(r.volume)} кг</div></div>
-      <div class="val pr">${r.max} кг</div>
+        <div class="when">${r.bw && !r.max ? 'свой вес' : 'личный рекорд'}</div></div>
+      <div class="val pr">${r.max > 0 ? r.max + ' кг' : r.reps + ' повт.'}</div>
     </div>`).join('');
 }
+
+let searchTimer = null;
+$('exSearch').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadExercises, 120);
+});
 
 $('toggleCustom').onclick = () => {
   const f = $('customForm');
@@ -750,15 +966,15 @@ function loadFood(){
   const meals = u.meals.filter(m => m.at.slice(0,10) === day);
   const sum = meals.reduce((a,m) => ({
     kcal:a.kcal + num(m.kcal), protein:a.protein + num(m.protein),
-    fat:a.fat + num(m.fat), carbs:a.carbs + num(m.carbs), price:a.price + num(m.price)
-  }), {kcal:0, protein:0, fat:0, carbs:0, price:0});
+    fat:a.fat + num(m.fat), carbs:a.carbs + num(m.carbs)
+  }), {kcal:0, protein:0, fat:0, carbs:0});
 
   const e = u.profile ? calcEnergy(u.profile) : null;
   const target = e ? e.target : 0;
 
   $('mKcal').textContent = Math.round(sum.kcal);
-  $('mBudget').textContent = Math.round(sum.price) + ' ₽';
   $('mLeft').textContent = e ? Math.round(target - sum.kcal) : '—';
+  if ($('mPortion')) $('mPortion').textContent = e ? target : '—';
 
   const pct = (v,t) => (t ? Math.min(100, v/t*100) : 0).toFixed(0) + '%';
   $('mKcalTxt').textContent = Math.round(sum.kcal) + ' / ' + target;
@@ -772,7 +988,6 @@ function loadFood(){
     $('mCBar').style.width = pct(sum.carbs, e.carbs);
   }
 
-  renderAdvice(sum, e, u.profile, meals);
 
   const list = $('mealList');
   if (!meals.length) { list.className='empty'; list.textContent='Сегодня пусто'; return; }
@@ -781,7 +996,7 @@ function loadFood(){
     <div class="meal">
       <div><div class="nm">${m.name}</div>
         <div class="sub">${Math.round(m.kcal)} ккал · Б ${Math.round(m.protein)} · Ж ${Math.round(m.fat)} ·
-          У ${Math.round(m.carbs)}${m.price ? ' · ' + Math.round(m.price) + ' ₽' : ''}</div></div>
+          У ${Math.round(m.carbs)}</div></div>
       <button class="del" data-id="${m.id}">×</button>
     </div>`).join('');
   list.querySelectorAll('.del').forEach(b => b.onclick = () => {
@@ -791,56 +1006,123 @@ function loadFood(){
   });
 }
 
-function renderAdvice(sum, e, prof, meals){
-  const box = $('advice');
-  if (!e) { box.className='empty'; box.textContent='Заполните параметры на вкладке «Калькулятор»'; return; }
-  const out = [];
-  const left = e.target - sum.kcal;
+let pickedFood = null;
+let foodUnit = 'g';
 
-  if (left > 200) out.push(['good','Можно ещё поесть', `Осталось ${Math.round(left)} ккал. Доберите белком: творог, курица, рыба.`]);
-  else if (left < -200) out.push(['danger','Перебор калорий', `На ${Math.round(-left)} ккал больше нормы. Следующий приём — овощи и белок.`]);
-  else out.push(['good','Калории в норме','Держитесь текущего рациона.']);
+function foodIndex(){ return FOODS.map((f,i) => ({
+  i, name:f[0], group:f[1], kcal:f[2], p:f[3], f:f[4], c:f[5], portion:f[6]
+})); }
 
-  if (sum.protein < e.protein * 0.7)
-    out.push(['warn','Мало белка', `Съедено ${Math.round(sum.protein)} из ${e.protein} г. Белок держит мышцы при тренировках.`]);
-  if (sum.fat > e.fat)
-    out.push(['warn','Много жиров', `${Math.round(sum.fat)} г при норме ${e.fat} г.`]);
-  if (sum.carbs < e.carbs * 0.5)
-    out.push(['warn','Мало углеводов','Углеводы нужны для энергии на тренировке.']);
-
-  if (prof && prof.budget){
-    if (sum.price > prof.budget)
-      out.push(['danger','Бюджет превышен', `Потрачено ${Math.round(sum.price)} ₽ из ${Math.round(prof.budget)} ₽ в день.`]);
-    else
-      out.push(['good','В рамках бюджета', `Осталось ${Math.round(prof.budget - sum.price)} ₽ на сегодня.`]);
-
-    if (meals.length && sum.price > 0 && sum.protein > 0) {
-      const costPerProtein = sum.price / sum.protein;
-      if (costPerProtein > 12) out.push(['warn','Дорогой белок','Берите курицу, яйца, творог и рыбу вместо дорогих добавок.']);
-      else if (sum.price / (sum.kcal || 1) < 0.35) out.push(['good','Экономное питание','Хорошее соотношение цены и калорий.']);
-    }
-  } else {
-    out.push(['warn','Не задан бюджет','Укажите бюджет на вкладке «Калькулятор», чтобы видеть траты.']);
+function renderFoodSearch(){
+  const q = ($('foodSearch').value || '').trim().toLowerCase();
+  const box = $('foodResults');
+  if (!q) { box.innerHTML = ''; return; }
+  const found = foodIndex()
+    .filter(f => f.name.toLowerCase().includes(q) || f.group.toLowerCase().includes(q))
+    .slice(0, 25);
+  if (!found.length) {
+    box.innerHTML = '<div class="empty" style="padding:12px">Не найдено. Добавьте вручную</div>';
+    return;
   }
-
-  box.className = '';
-  box.innerHTML = out.map(a => `
-    <div class="adv ${a[0]==='good'?'':a[0]}"><b>${a[1]}</b><p>${a[2]}</p></div>`).join('');
+  box.innerHTML = found.map(f => `
+    <div class="food-item" data-i="${f.i}">
+      <div><div>${f.name}</div>
+        <div class="fsub">${f.group} · Б ${f.p} · Ж ${f.f} · У ${f.c} на 100 г · порция ${f.portion} г</div></div>
+      <div class="fcal">${f.kcal} ккал</div>
+    </div>`).join('');
+  box.querySelectorAll('.food-item').forEach(el => {
+    el.onclick = () => pickFood(foodIndex()[Number(el.dataset.i)]);
+  });
 }
 
+function pickFood(f){
+  pickedFood = f;
+  $('foodResults').innerHTML = '';
+  $('foodSearch').value = '';
+  $('foodPicked').classList.remove('hidden');
+  $('pickedName').textContent = f.name;
+  $('pickedInfo').textContent = `${f.kcal} ккал · Б ${f.p} · Ж ${f.f} · У ${f.c} на 100 г`;
+  foodUnit = 'g';
+  document.querySelectorAll('#unitChips .chip').forEach(x =>
+    x.classList.toggle('on', x.dataset.unit === 'g'));
+  $('amountLabel').textContent = 'Количество, г';
+  $('foodAmount').value = '100';
+  updateFoodCalc();
+}
+
+function updateFoodCalc(){
+  if (!pickedFood) return;
+  const amount = num($('foodAmount').value) || 0;
+  const grams = foodUnit === 'g' ? amount : amount * pickedFood.portion;
+  const k = pickedFood.kcal * grams / 100;
+  const pr = pickedFood.p * grams / 100;
+  const fa = pickedFood.f * grams / 100;
+  const ca = pickedFood.c * grams / 100;
+  $('foodCalc').textContent = `${Math.round(grams)} г → ${Math.round(k)} ккал · Б ${Math.round(pr)} · Ж ${Math.round(fa)} · У ${Math.round(ca)}`;
+}
+
+$('foodSearch').addEventListener('input', renderFoodSearch);
+$('foodSearch').addEventListener('focus', renderFoodSearch);
+$('foodAmount').addEventListener('input', updateFoodCalc);
+
+document.querySelectorAll('#unitChips .chip').forEach(c => {
+  c.onclick = () => {
+    document.querySelectorAll('#unitChips .chip').forEach(x => x.classList.remove('on'));
+    c.classList.add('on');
+    foodUnit = c.dataset.unit;
+    $('amountLabel').textContent = foodUnit === 'g' ? 'Количество, г' : 'Количество, порций';
+    $('foodAmount').value = foodUnit === 'g' ? '100' : '1';
+    updateFoodCalc();
+  };
+});
+
+$('pickedClear').onclick = () => {
+  pickedFood = null;
+  $('foodPicked').classList.add('hidden');
+  $('foodCalc').textContent = '';
+};
+
 $('addMeal').onclick = () => {
+  const u = userData();
+  if (!u) return;
+  if (!pickedFood) { toast('Сначала выберите блюдо'); return; }
+  const amount = num($('foodAmount').value) || 0;
+  if (!amount) { toast('Укажите количество'); return; }
+  const grams = foodUnit === 'g' ? amount : amount * pickedFood.portion;
+  u.meals.push({
+    id: Date.now() + Math.floor(Math.random()*1000),
+    name: `${pickedFood.name} ${Math.round(grams)} г`,
+    kcal: pickedFood.kcal * grams / 100,
+    protein: pickedFood.p * grams / 100,
+    fat: pickedFood.f * grams / 100,
+    carbs: pickedFood.c * grams / 100,
+    at: nowIso()
+  });
+  saveDB();
+  $('pickedClear').click();
+  loadFood();
+  toast('Добавлено');
+};
+
+$('toggleManual').onclick = () => {
+  const f = $('manualForm');
+  f.classList.toggle('hidden');
+};
+
+$('addManual').onclick = () => {
   const u = userData();
   if (!u) return;
   const name = $('mealName').value.trim();
   if (!name) { toast('Введите название'); return; }
   u.meals.push({
     id: Date.now() + Math.floor(Math.random()*1000),
-    name, kcal: num($('mealKcal').value), price: num($('mealPrice').value),
+    name, kcal: num($('mealKcal').value),
     protein: num($('mealP').value), fat: num($('mealF').value),
     carbs: num($('mealC').value), at: nowIso()
   });
   saveDB();
-  ['mealName','mealKcal','mealPrice','mealP','mealF','mealC'].forEach(i => $(i).value = '');
+  ['mealName','mealKcal','mealP','mealF','mealC'].forEach(i => $(i).value = '');
+  $('manualForm').classList.add('hidden');
   loadFood();
   toast('Добавлено');
 };
@@ -928,7 +1210,7 @@ document.querySelectorAll('nav button').forEach(b => {
     $('subtitle').textContent = META[v][1];
     window.scrollTo(0,0);
     if (v === 'food') loadFood();
-    if (v === 'gym') loadPRs();
+    if (v === 'gym') { loadPRs(); loadDays(); }
     if (v === 'settings') loadAllProfiles();
   };
 });
@@ -946,6 +1228,7 @@ function start(){
   if (u && u.profile) renderEnergy(u.profile);
   loadExercises();
   loadPRs();
+  loadDays();
   loadFood();
   loadAllProfiles();
 }
