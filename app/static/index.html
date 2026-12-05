@@ -355,7 +355,7 @@ function renderGate(selected){
   $('gateHint').textContent = '';
   $('gateGo').dataset.who = selected || '';
   $('gateCode').dataset.mode = users[selected] ? 'enter' : 'create';
-  $('gateGo').textContent = users[selected] ? 'Войти' : 'Задать код';
+  $('gateGo').textContent = 'Ввести код';
 }
 
 function gateSubmit(){
