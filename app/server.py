@@ -6,7 +6,9 @@ from datetime import datetime
 from flask import Flask, g, jsonify, request, send_from_directory
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "gym.db")
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(BASE_DIR, "data")
+os.makedirs(DATA_DIR, exist_ok=True)
+DB_PATH = os.path.join(DATA_DIR, "gym.db")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 app = Flask(__name__, static_folder=None)
@@ -162,6 +164,13 @@ def calc_energy(p):
 @app.get("/")
 def index():
     return send_from_directory(STATIC_DIR, "index.html")
+
+
+@app.get("/api/health")
+def health():
+    db = get_db()
+    db.execute("SELECT 1").fetchone()
+    return jsonify({"ok": True, "data_dir": DATA_DIR, "db": DB_PATH})
 
 
 @app.get("/static/<path:path>")
@@ -393,6 +402,29 @@ def meals_summary():
         (user_id, day),
     ).fetchone()
     return jsonify({k: round(row[k], 1) for k in row.keys()})
+
+
+@app.get("/api/export")
+def export_all():
+    user_id = str(request.args.get("user_id") or "local")
+    db = get_db()
+    prof = db.execute("SELECT * FROM profiles WHERE user_id=?", (user_id,)).fetchone()
+    sets = db.execute(
+        """SELECT e.name, s.weight, s.reps, s.sets_count, s.created_at
+           FROM sets s JOIN exercises e ON e.id = s.exercise_id
+           WHERE s.user_id=? ORDER BY s.id""",
+        (user_id,),
+    ).fetchall()
+    meals = db.execute(
+        "SELECT name, kcal, protein, fat, carbs, price, created_at FROM meals WHERE user_id=? ORDER BY id",
+        (user_id,),
+    ).fetchall()
+    return jsonify({
+        "user_id": user_id,
+        "profile": dict(prof) if prof else None,
+        "sets": [dict(r) for r in sets],
+        "meals": [dict(r) for r in meals],
+    })
 
 
 if __name__ == "__main__":

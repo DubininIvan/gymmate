@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1115">
-<title>GymMate — тренажёрный зал</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="KSV">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="icon" href="/static/icon-192.png">
+<title>Karoline · Slava · Vano</title>
 <style>
 :root{
   --bg:#0f1115; --card:#181c23; --card2:#20252e; --line:#2b323d;
@@ -109,13 +116,49 @@ nav button.on{color:var(--accent)}
   background:#26303c;color:#fff;padding:11px 18px;border-radius:12px;font-size:13.5px;
   opacity:0;pointer-events:none;transition:.22s;z-index:50;max-width:86vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.who{background:var(--card2);border:1px solid var(--line);color:var(--text);
+  font-size:12.5px;font-weight:600;padding:7px 12px;border-radius:99px;flex-shrink:0}
+.gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;
+  align-items:center;justify-content:center;padding:22px}
+.gate.hide{display:none}
+.gate-card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);
+  border-radius:20px;padding:22px}
+.brand{font-size:19px;font-weight:700;text-align:center;letter-spacing:-.2px}
+.brand span{color:var(--accent)}
+.gate-sub{text-align:center;color:var(--muted);font-size:12.5px;margin:5px 0 18px}
+.gate-peop{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.gate-peop .p{background:var(--card2);border:2px solid var(--line);border-radius:14px;
+  padding:14px 6px;text-align:center;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--muted)}
+.gate-peop .p.on{border-color:var(--accent);color:#fff;background:rgba(74,222,128,.1)}
+.gate-peop .p .av{font-size:22px;display:block;margin-bottom:4px}
+.gate-hint{text-align:center;color:var(--danger);font-size:12.5px;margin:10px 0 0;min-height:16px}
 </style>
 </head>
 <body>
 <header>
-  <h1 id="title">Калькулятор</h1>
-  <p id="subtitle">Калории и БЖУ под вашу цель</p>
+  <div class="hrow">
+    <div>
+      <h1 id="title">Калькулятор</h1>
+      <p id="subtitle">Калории и БЖУ под вашу цель</p>
+    </div>
+    <button class="who" id="whoBtn" title="Сменить профиль"><span id="whoName">—</span></button>
+  </div>
 </header>
+
+<div id="gate" class="gate">
+  <div class="gate-card">
+    <div class="brand">Karoline · Slava · Vano</div>
+    <p class="gate-sub">Дневник тренировок и питания</p>
+    <div class="gate-peop" id="gatePeople"></div>
+    <div class="spacer"></div>
+    <input id="gateCode" type="password" inputmode="numeric" maxlength="4" placeholder="Код из 4 цифр" autocomplete="off">
+    <div class="spacer"></div>
+    <button class="btn-primary" id="gateGo">Войти</button>
+    <p class="gate-hint" id="gateHint"></p>
+  </div>
+</div>
 
 <main>
   <!-- ВКЛАДКА 1 -->
@@ -263,18 +306,21 @@ nav button.on{color:var(--accent)}
 
 <script>
 const $ = id => document.getElementById(id);
-const TG = window.Telegram?.WebApp;
-let userId = 'local';
+
+const PEOPLE = [
+  {id:'karoline', name:'Karoline', av:'👩'},
+  {id:'slava',    name:'Slava',    av:'🧔'},
+  {id:'vano',     name:'Vano',     av:'👨'}
+];
+const KEY_USER = 'ksv_user';
+const KEY_USERS = 'ksv_users';
+
+let userId = null;
+let userKey = null;
 let profile = null;
 let goal = 'maintain';
 let currentExercise = null;
 let exercises = [];
-
-if (TG) {
-  TG.ready(); TG.expand();
-  userId = String(TG.initDataUnsafe?.user?.id || 'local');
-  try { TG.setHeaderColor('#0f1115'); TG.setBackgroundColor('#0f1115'); } catch(e){}
-}
 
 function toast(msg){
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -289,6 +335,70 @@ async function api(url, opts){
   return data;
 }
 const num = v => { const n = parseFloat(String(v).replace(',','.')); return isNaN(n)?0:n; };
+
+/* ---------- вход ---------- */
+function getUsers(){ try { return JSON.parse(localStorage.getItem(KEY_USERS) || '{}'); } catch(e){ return {}; } }
+function saveUsers(u){ localStorage.setItem(KEY_USERS, JSON.stringify(u)); }
+
+function personById(id){ return PEOPLE.find(p => p.id === id); }
+
+function renderGate(selected){
+  const users = getUsers();
+  $('gatePeople').innerHTML = PEOPLE.map(p => `
+    <div class="p ${p.id===selected?'on':''}" data-id="${p.id}">
+      <span class="av">${p.av}</span>${p.name}${users[p.id] ? '' : ' <span style="opacity:.5">•</span>'}
+    </div>`).join('');
+  document.querySelectorAll('#gatePeople .p').forEach(el => {
+    el.onclick = () => { renderGate(el.dataset.id); $('gateCode').focus(); };
+  });
+  $('gateCode').value = '';
+  $('gateHint').textContent = '';
+  $('gateGo').dataset.who = selected || '';
+  $('gateCode').dataset.mode = users[selected] ? 'enter' : 'create';
+  $('gateGo').textContent = users[selected] ? 'Войти' : 'Задать код';
+}
+
+function gateSubmit(){
+  const who = $('gateGo').dataset.who;
+  const code = $('gateCode').value.trim();
+  if (!who) { $('gateHint').textContent = 'Выберите, кто вы'; return; }
+  if (!/^\d{4}$/.test(code)) { $('gateHint').textContent = 'Код — 4 цифры'; return; }
+
+  const users = getUsers();
+  const saved = users[who];
+  if (saved) {
+    if (saved !== code) { $('gateHint').textContent = 'Неверный код'; return; }
+  } else {
+    users[who] = code; saveUsers(users);
+  }
+  applyLogin(who, code);
+}
+
+function applyLogin(who, code){
+  const person = personById(who);
+  userId = who;
+  userKey = code;
+  localStorage.setItem(KEY_USER, who);
+  $('whoName').textContent = person.av + ' ' + person.name;
+  $('gate').classList.add('hide');
+  profile = null;
+  goal = 'maintain';
+  $('rKcal').textContent = '—'; $('rP').textContent = '—';
+  $('rF').textContent = '—'; $('rC').textContent = '—';
+  ['setHistory','prList','mealList'].forEach(i => { $(i).className='empty'; $(i).textContent='Пока пусто'; });
+  start();
+}
+
+function logout(){
+  localStorage.removeItem(KEY_USER);
+  renderGate('');
+  $('gate').classList.remove('hide');
+}
+
+$('gateGo').onclick = gateSubmit;
+$('gateCode').addEventListener('keydown', e => { if (e.key === 'Enter') gateSubmit(); });
+$('whoBtn').onclick = () => { renderGate(userId || ''); $('gate').classList.remove('hide'); };
+
 
 /* ---------- навигация ---------- */
 const META = {
@@ -559,9 +669,20 @@ $('addMeal').onclick = async ()=>{
 };
 
 /* ---------- старт ---------- */
+function start(){
+  loadProfile();
+  loadExercises();
+  loadPRs();
+}
+
 (async ()=>{
-  await loadProfile();
-  await loadExercises();
+  const saved = localStorage.getItem(KEY_USER);
+  const users = getUsers();
+  if (saved && personById(saved)) {
+    applyLogin(saved, users[saved] || '0000');
+  } else {
+    renderGate('');
+  }
 })();
 </script>
 </body>
