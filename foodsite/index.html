@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="FoodFinder">
+<title>FoodFinder — калории, БЖУ и рецепты</title>
+<style>
+:root{
+  --bg:#0f1115; --card:#181c23; --card2:#20252e; --line:#2b323d;
+  --text:#eef2f7; --muted:#8d99ab; --accent:#4ade80; --accent2:#38bdf8;
+  --warn:#fbbf24; --danger:#f87171;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  font-size:16px;line-height:1.45}
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:20;background:rgba(15,17,21,.94);
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
+  padding:calc(14px + env(safe-area-inset-top)) 16px 12px}
+header h1{margin:0;font-size:19px;letter-spacing:-.2px}
+header p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.made-by{font-size:10.5px;color:var(--accent2);letter-spacing:.6px;
+  text-transform:uppercase;opacity:.8;margin:0 0 4px}
+main{padding:14px 14px 8px}
+.view{display:none}
+.view.active{display:block;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:600;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;background:var(--card2);border:1px solid var(--line);
+  color:var(--text);border-radius:11px;padding:11px 12px;font-size:16px;outline:none}
+input:focus,select:focus{border-color:var(--accent2)}
+button{font-family:inherit;font-size:15px;font-weight:600;border:none;border-radius:12px;
+  padding:13px 16px;cursor:pointer;transition:transform .08s,opacity .15s}
+button:active{transform:scale(.985)}
+.btn-primary{background:linear-gradient(135deg,#4ade80,#22c55e);color:#062012;width:100%}
+.btn-ghost{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.btn-small{padding:9px 12px;font-size:13px;border-radius:10px}
+.spacer{height:10px}
+
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
+.chip{background:var(--card2);border:1px solid var(--line);color:var(--muted);
+  border-radius:99px;padding:7px 13px;font-size:13px;font-weight:500;cursor:pointer}
+.chip.on{background:rgba(74,222,128,.14);border-color:var(--accent);color:var(--accent)}
+
+.dish{background:var(--card2);border:1px solid var(--line);border-radius:14px;
+  padding:12px;margin-bottom:9px;cursor:pointer}
+.dish.on{border-color:var(--accent)}
+.dish .top{display:flex;justify-content:space-between;gap:10px;align-items:start}
+.dish .nm{font-weight:600;font-size:15px}
+.dish .cat{font-size:11px;color:var(--muted);margin-top:2px}
+.dish .kc{color:var(--accent);font-weight:700;white-space:nowrap;font-size:14px}
+.macros{display:flex;gap:10px;margin-top:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.macros b{color:var(--text);font-weight:600}
+.match{margin-top:8px;height:5px;background:#2b323d;border-radius:99px;overflow:hidden}
+.match i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#4ade80,#22c55e)}
+
+.recipe{display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.recipe.show{display:block}
+.recipe h3{font-size:13px;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.6px;margin:12px 0 7px;font-weight:600}
+.recipe ul,.recipe ol{margin:0;padding-left:20px;font-size:14px;line-height:1.6}
+.recipe ol li{margin-bottom:6px}
+.empty{color:var(--muted);font-size:13.5px;text-align:center;padding:18px 8px}
+.hint{font-size:12px;color:var(--muted);margin:0 0 10px}
+
+nav{position:fixed;bottom:0;left:0;right:0;z-index:30;display:flex;
+  background:rgba(24,28,35,.97);backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;color:var(--muted);display:flex;flex-direction:column;
+  align-items:center;gap:3px;padding:5px 2px;font-size:10.5px;font-weight:600;border-radius:10px}
+nav button .ic{font-size:19px;line-height:1}
+nav button.on{color:var(--accent)}
+
+.badge{display:inline-block;font-size:10.5px;font-weight:600;padding:2px 8px;
+  border-radius:99px;margin-left:6px;vertical-align:middle}
+.badge.ok{background:rgba(74,222,128,.16);color:var(--accent)}
+.badge.mid{background:rgba(251,191,36,.16);color:var(--warn)}
+</style>
+</head>
+<body>
+<header>
+  <p class="made-by">сделал Dr.Dubinin</p>
+  <h1 id="title">Поиск блюд</h1>
+  <p id="subtitle">Калории, БЖУ и рецепты</p>
+</header>
+
+<main>
+  <section id="view-search" class="view active">
+    <div class="card">
+      <h2>Найти блюдо</h2>
+      <input id="q" placeholder="Например, куриная грудка" autocomplete="off">
+      <div class="spacer"></div>
+      <div class="chips" id="catChips">
+        <div class="chip on" data-cat="">Все</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Результаты <span id="count" style="color:var(--muted);font-size:12px;font-weight:400"></span></h2>
+      <div id="list"></div>
+    </div>
+  </section>
+
+  <section id="view-match" class="view">
+    <div class="card">
+      <h2>Что нужно получить</h2>
+      <p class="hint">Введите норму за приём пищи — сайт подберёт блюда, которые в неё укладываются.</p>
+      <div class="grid4">
+        <div><label>Калории</label><input id="tKcal" type="number" inputmode="decimal" placeholder="500"></div>
+        <div><label>Белки, г</label><input id="tP" type="number" inputmode="decimal" placeholder="30"></div>
+        <div><label>Жиры, г</label><input id="tF" type="number" inputmode="decimal" placeholder="15"></div>
+        <div><label>Углеводы, г</label><input id="tC" type="number" inputmode="decimal" placeholder="50"></div>
+      </div>
+      <div class="spacer"></div>
+      <label>Допуск</label>
+      <select id="tolerance">
+        <option value="10">Строго — ±10%</option>
+        <option value="20" selected>Средне — ±20%</option>
+        <option value="35">Свободно — ±35%</option>
+      </select>
+      <div class="spacer"></div>
+      <button class="btn-primary" id="findMatch">Подобрать блюда</button>
+    </div>
+
+    <div class="card">
+      <h2>Подходящие блюда</h2>
+      <div id="matchList" class="empty">Введите норму и нажмите «Подобрать блюда»</div>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-view="search"><span class="ic">🔍</span>Поиск</button>
+  <button data-view="match"><span class="ic">🎯</span>Подбор</button>
+</nav>
+
+<script src="data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const num = v => { const n = parseFloat(String(v).replace(',','.')); return isNaN(n) ? 0 : n; };
+
+let activeCat = '';
+let openId = null;
+
+const CATS = [...new Set(FOODS.map(f => f.cat))].sort();
+
+function renderCats(){
+  const box = $('catChips');
+  box.innerHTML = ['<div class="chip on" data-cat="">Все</div>']
+    .concat(CATS.map(c => `<div class="chip" data-cat="${c}">${c}</div>`)).join('');
+  box.querySelectorAll('.chip').forEach(el => {
+    el.onclick = () => {
+      box.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+      el.classList.add('on');
+      activeCat = el.dataset.cat;
+      renderList();
+    };
+  });
+}
+
+function dishCard(d, extra){
+  const open = openId === d.id;
+  const per100 = `на 100 г: ${d.kcal} ккал`;
+  return `
+  <div class="dish ${open ? 'on' : ''}" data-id="${d.id}">
+    <div class="top">
+      <div>
+        <div class="nm">${d.name}${extra ? extra.badge : ''}</div>
+        <div class="cat">${d.cat} · порция ${d.portion} г</div>
+      </div>
+      <div class="kc">${Math.round(d.kcal * d.portion / 100)} ккал</div>
+    </div>
+    <div class="macros">
+      <span>Б <b>${d.p}</b></span>
+      <span>Ж <b>${d.f}</b></span>
+      <span>У <b>${d.c}</b></span>
+      <span style="opacity:.7">${per100}</span>
+    </div>
+    ${extra ? extra.bar : ''}
+    <div class="recipe ${open ? 'show' : ''}">
+      <h3>Ингредиенты</h3>
+      <ul>${d.ing.map(i => `<li>${i}</li>`).join('')}</ul>
+      <h3>Приготовление</h3>
+      <ol>${d.steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    </div>
+  </div>`;
+}
+
+function bindCards(container){
+  container.querySelectorAll('.dish').forEach(el => {
+    el.onclick = (e) => {
+      if (e.target.closest('.recipe')) return;
+      const id = Number(el.dataset.id);
+      openId = openId === id ? null : id;
+      renderList();
+      renderMatch();
+    };
+  });
+}
+
+function renderList(){
+  const q = ($('q').value || '').trim().toLowerCase();
+  const found = FOODS.filter(f => {
+    const inCat = !activeCat || f.cat === activeCat;
+    const inText = !q || f.name.toLowerCase().includes(q)
+      || f.cat.toLowerCase().includes(q)
+      || f.ing.join(' ').toLowerCase().includes(q);
+    return inCat && inText;
+  });
+  $('count').textContent = found.length ? `· ${found.length}` : '';
+  const list = $('list');
+  if (!found.length){
+    list.innerHTML = '<div class="empty">Ничего не найдено. Попробуйте другое слово</div>';
+    return;
+  }
+  list.innerHTML = found.map(d => dishCard(d)).join('');
+  bindCards(list);
+}
+
+function renderMatch(){
+  const box = $('matchList');
+  if (!box.dataset.ready) return;
+  const t = JSON.parse(box.dataset.ready);
+  const tol = t.tol / 100;
+
+  const scored = FOODS.map(d => {
+    const k = d.kcal * d.portion / 100;
+    const p = d.p * d.portion / 100;
+    const f = d.f * d.portion / 100;
+    const c = d.c * d.portion / 100;
+
+    const checks = [];
+    if (t.kcal) checks.push(Math.abs(k - t.kcal) / t.kcal);
+    if (t.p) checks.push(Math.abs(p - t.p) / t.p);
+    if (t.f) checks.push(Math.abs(f - t.f) / t.f);
+    if (t.c) checks.push(Math.abs(c - t.c) / t.c);
+
+    if (!checks.length) return null;
+    const dev = checks.reduce((a, b) => a + b, 0) / checks.length;
+    return {d, dev, k, p, f, c};
+  }).filter(Boolean);
+
+  const fits = scored.filter(s => s.dev <= tol).sort((a, b) => a.dev - b.dev);
+  const near = scored.filter(s => s.dev > tol).sort((a, b) => a.dev - b.dev).slice(0, 3);
+
+  if (!fits.length && !near.length){
+    box.className = 'empty';
+    box.textContent = 'Введите хотя бы один показатель';
+    return;
+  }
+
+  box.className = '';
+  const make = (rows, isNear) => rows.map(s => {
+    const match = Math.max(0, Math.round((1 - s.dev) * 100));
+    const badge = isNear
+      ? '<span class="badge mid">близко</span>'
+      : `<span class="badge ok">${match}%</span>`;
+    const bar = `<div class="match"><i style="width:${match}%"></i></div>`;
+    return dishCard(s.d, {badge, bar});
+  }).join('');
+
+  box.innerHTML =
+    (fits.length
+      ? `<div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;font-weight:600">Подходят</div>${make(fits, false)}`
+      : `<div class="empty">Точных совпадений нет. Ближайшие варианты:</div>`)
+    + (near.length
+      ? `<div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin:14px 0 8px;font-weight:600">Близкие варианты</div>${make(near, true)}`
+      : '');
+  bindCards(box);
+}
+
+$('q').addEventListener('input', renderList);
+
+$('findMatch').onclick = () => {
+  const t = {
+    kcal: num($('tKcal').value), p: num($('tP').value),
+    f: num($('tF').value), c: num($('tC').value),
+    tol: num($('tolerance').value) || 20
+  };
+  if (!t.kcal && !t.p && !t.f && !t.c){
+    $('matchList').className = 'empty';
+    $('matchList').textContent = 'Введите хотя бы один показатель';
+    delete $('matchList').dataset.ready;
+    return;
+  }
+  $('matchList').dataset.ready = JSON.stringify(t);
+  openId = null;
+  renderMatch();
+};
+
+const META = {
+  search: ['Поиск блюд', 'Калории, БЖУ и рецепты'],
+  match: ['Подбор блюд', 'Под вашу норму калорий и БЖУ']
+};
+
+document.querySelectorAll('nav button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    const v = b.dataset.view;
+    document.querySelectorAll('.view').forEach(s => s.classList.remove('active'));
+    $('view-' + v).classList.add('active');
+    $('title').textContent = META[v][0];
+    $('subtitle').textContent = META[v][1];
+    window.scrollTo(0, 0);
+  };
+});
+
+renderCats();
+renderList();
+</script>
+</body>
+</html>
