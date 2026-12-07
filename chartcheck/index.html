@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ChartCheck">
-<title>ChartCheck — разбор графика перед сделкой</title>
+<title>ChartCheck вЂ” СЂР°Р·Р±РѕСЂ РіСЂР°С„РёРєР° РїРµСЂРµРґ СЃРґРµР»РєРѕР№</title>
 <style>
 :root{
   --bg:#0f1115; --card:#181c23; --card2:#20252e; --line:#2b323d;
@@ -94,86 +94,163 @@ button{font-family:inherit;font-size:15px;font-weight:600;border:none;border-rad
   border-radius:12px;padding:12px;font-size:12.5px;color:#f3d38a;line-height:1.55;margin-top:12px}
 .empty{color:var(--muted);font-size:13.5px;text-align:center;padding:18px 8px}
 .mini{font-size:11.5px;color:var(--muted);text-align:center;margin-top:14px;line-height:1.5}
+.view{display:none}
+.view.active{display:block;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:30;display:flex;
+  background:rgba(24,28,35,.97);backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;color:var(--muted);display:flex;flex-direction:column;
+  align-items:center;gap:3px;padding:5px 2px;font-size:10.5px;font-weight:600;border-radius:10px;
+  border:none;font-family:inherit;cursor:pointer}
+nav button .ic{font-size:19px;line-height:1}
+nav button.on{color:var(--accent)}
+body{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+
+.coin{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:12px;margin-bottom:9px}
+.coin .row1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.coin .sym{font-weight:700;font-size:15px}
+.coin .price{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.coin .sig{font-size:13px;font-weight:700;padding:3px 10px;border-radius:8px;white-space:nowrap}
+.sig.long{background:rgba(74,222,128,.16);color:var(--long)}
+.sig.short{background:rgba(248,113,113,.16);color:var(--short)}
+.sig.neutral{background:rgba(141,153,171,.16);color:var(--muted)}
+.coin .bars{display:flex;gap:5px;margin-top:9px;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+.coin .bars span{padding:2px 7px;border-radius:7px;background:var(--card2)}
+.up{color:var(--long)} .dn{color:var(--short)}
+.coin .meter{height:6px;background:#2b323d;border-radius:99px;overflow:hidden;margin-top:9px;position:relative}
+.coin .meter i{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);
+  border-radius:99px;transition:width .3s}
+.coin .meter i.l{background:linear-gradient(90deg,rgba(74,222,128,.35),#4ade80)}
+.coin .meter i.s{background:linear-gradient(90deg,#f87171,rgba(248,113,113,.35))}
+.coin .note{font-size:11.5px;color:var(--muted);margin-top:8px}
+.tag{font-size:10px;padding:1px 6px;border-radius:6px;background:var(--card2);
+  color:var(--muted);margin-left:6px}
 </style>
 </head>
 <body>
 <header>
-  <p class="made-by">сделал Dr.Dubinin</p>
+  <p class="made-by">СЃРґРµР»Р°Р» Dr.Dubinin</p>
   <h1>ChartCheck</h1>
-  <p id="subtitle">Разбор графика перед входом в сделку</p>
+  <p id="subtitle">Р Р°Р·Р±РѕСЂ РіСЂР°С„РёРєР° РїРµСЂРµРґ РІС…РѕРґРѕРј РІ СЃРґРµР»РєСѓ</p>
 </header>
 
 <main>
+<section id="view-check" class="view active">
   <div class="card">
-    <h2>1. График</h2>
-    <p class="hint">Загрузите скриншот графика — он будет перед глазами, пока отвечаете
-      на вопросы. Сам анализ делаете вы: сайт считает перевес факторов.</p>
+    <h2>1. Р“СЂР°С„РёРє</h2>
+    <p class="hint">Р—Р°РіСЂСѓР·РёС‚Рµ СЃРєСЂРёРЅС€РѕС‚ РіСЂР°С„РёРєР° вЂ” РѕРЅ Р±СѓРґРµС‚ РїРµСЂРµРґ РіР»Р°Р·Р°РјРё, РїРѕРєР° РѕС‚РІРµС‡Р°РµС‚Рµ
+      РЅР° РІРѕРїСЂРѕСЃС‹. РЎР°Рј Р°РЅР°Р»РёР· РґРµР»Р°РµС‚Рµ РІС‹: СЃР°Р№С‚ СЃС‡РёС‚Р°РµС‚ РїРµСЂРµРІРµСЃ С„Р°РєС‚РѕСЂРѕРІ.</p>
     <div class="drop" id="drop">
-      <span class="plus">＋</span>
-      Нажмите, чтобы выбрать фото графика
+      <span class="plus">пј‹</span>
+      РќР°Р¶РјРёС‚Рµ, С‡С‚РѕР±С‹ РІС‹Р±СЂР°С‚СЊ С„РѕС‚Рѕ РіСЂР°С„РёРєР°
     </div>
     <input id="file" type="file" accept="image/*" hidden>
     <div class="spacer"></div>
     <div class="grid">
-      <div><label>Монета / тикер</label><input id="ticker" placeholder="BTCUSDT"></div>
-      <div><label>Таймфрейм</label>
+      <div><label>РњРѕРЅРµС‚Р° / С‚РёРєРµСЂ</label><input id="ticker" placeholder="BTCUSDT"></div>
+      <div><label>РўР°Р№РјС„СЂРµР№Рј</label>
         <select id="tf">
-          <option>1м</option><option>5м</option><option selected>15м</option>
-          <option>1ч</option><option>4ч</option><option>1д</option>
+          <option>1Рј</option><option>5Рј</option><option selected>15Рј</option>
+          <option>1С‡</option><option>4С‡</option><option>1Рґ</option>
         </select></div>
     </div>
   </div>
 
   <div class="card">
-    <h2>2. Чеклист</h2>
-    <p class="hint">Смотрите на график и отвечайте. «Нет / не видно» — тоже ответ.</p>
+    <h2>2. Р§РµРєР»РёСЃС‚</h2>
+    <p class="hint">РЎРјРѕС‚СЂРёС‚Рµ РЅР° РіСЂР°С„РёРє Рё РѕС‚РІРµС‡Р°Р№С‚Рµ. В«РќРµС‚ / РЅРµ РІРёРґРЅРѕВ» вЂ” С‚РѕР¶Рµ РѕС‚РІРµС‚.</p>
     <div id="questions"></div>
-    <button class="btn-primary" id="calc">Показать разбор</button>
+    <button class="btn-primary" id="calc">РџРѕРєР°Р·Р°С‚СЊ СЂР°Р·Р±РѕСЂ</button>
   </div>
 
   <div class="card" id="resultCard" style="display:none">
-    <h2>3. Разбор</h2>
+    <h2>3. Р Р°Р·Р±РѕСЂ</h2>
     <div id="verdict"></div>
     <div class="stats" id="stats"></div>
     <div class="why" id="why"></div>
     <div class="warn" id="warn">
-      <b>Это не инвестиционный совет.</b> Проценты ниже — доля совпавших факторов
-      в чеклисте, а не вероятность заработка. Рынок может пойти против сигнала
-      в любой момент. Решение и риск — только на вас.
+      <b>Р­С‚Рѕ РЅРµ РёРЅРІРµСЃС‚РёС†РёРѕРЅРЅС‹Р№ СЃРѕРІРµС‚.</b> РџСЂРѕС†РµРЅС‚С‹ РЅРёР¶Рµ вЂ” РґРѕР»СЏ СЃРѕРІРїР°РІС€РёС… С„Р°РєС‚РѕСЂРѕРІ
+      РІ С‡РµРєР»РёСЃС‚Рµ, Р° РЅРµ РІРµСЂРѕСЏС‚РЅРѕСЃС‚СЊ Р·Р°СЂР°Р±РѕС‚РєР°. Р С‹РЅРѕРє РјРѕР¶РµС‚ РїРѕР№С‚Рё РїСЂРѕС‚РёРІ СЃРёРіРЅР°Р»Р°
+      РІ Р»СЋР±РѕР№ РјРѕРјРµРЅС‚. Р РµС€РµРЅРёРµ Рё СЂРёСЃРє вЂ” С‚РѕР»СЊРєРѕ РЅР° РІР°СЃ.
     </div>
     <div class="spacer"></div>
-    <button class="btn-ghost" id="reset">Сбросить чеклист</button>
+    <button class="btn-ghost" id="reset">РЎР±СЂРѕСЃРёС‚СЊ С‡РµРєР»РёСЃС‚</button>
   </div>
 
-  <p class="mini">ChartCheck · сделал Dr.Dubinin</p>
+  <p class="mini">ChartCheck В· СЃРґРµР»Р°Р» Dr.Dubinin</p>
+</section>
+
+<section id="view-market" class="view">
+  <div class="card">
+    <h2>Р С‹РЅРѕРє СЃРµР№С‡Р°СЃ</h2>
+    <p class="hint">Р”Р°РЅРЅС‹Рµ Р±РµСЂСѓС‚СЃСЏ СЃ РїСѓР±Р»РёС‡РЅРѕРіРѕ API Р±РёСЂР¶Рё РІ СЂРµР°Р»СЊРЅРѕРј РІСЂРµРјРµРЅРё.
+      РЎРёРіРЅР°Р»С‹ СЃС‡РёС‚Р°СЋС‚СЃСЏ РїРѕ Р°Р»РіРѕСЂРёС‚РјСѓ: С†РµРЅР° РѕС‚РЅРѕСЃРёС‚РµР»СЊРЅРѕ СЃСЂРµРґРЅРµР№, СЃРёР»Р° С‚СЂРµРЅРґР°,
+      RSI Рё РѕР±СЉС‘Рј. Р­С‚Рѕ РЅРµ РїСЂРѕРіРЅРѕР· Рё РЅРµ РёРЅРІРµСЃС‚РёС†РёРѕРЅРЅР°СЏ СЂРµРєРѕРјРµРЅРґР°С†РёСЏ.</p>
+    <div class="grid">
+      <div><label>РўР°Р№РјС„СЂРµР№Рј</label>
+        <select id="mTf">
+          <option value="15m">15 РјРёРЅСѓС‚</option>
+          <option value="1h" selected>1 С‡Р°СЃ</option>
+          <option value="4h">4 С‡Р°СЃР°</option>
+          <option value="1d">1 РґРµРЅСЊ</option>
+        </select></div>
+      <div><label>РњРѕРЅРµС‚ РІ СЃРїРёСЃРєРµ</label>
+        <select id="mLimit">
+          <option value="10">10</option>
+          <option value="15" selected>15</option>
+          <option value="25">25</option>
+        </select></div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn-primary" id="loadMarket">РџРѕРєР°Р·Р°С‚СЊ СЃРёРіРЅР°Р»С‹</button>
+    <div class="spacer"></div>
+    <div id="marketStatus" class="empty">РќР°Р¶РјРёС‚Рµ В«РџРѕРєР°Р·Р°С‚СЊ СЃРёРіРЅР°Р»С‹В»</div>
+  </div>
+
+  <div id="marketOut"></div>
+
+  <div class="warn" style="margin-bottom:12px">
+    <b>РљР°Рє С‡РёС‚Р°С‚СЊ.</b> В«РџРµСЂРµРІРµСЃВ» вЂ” СЂР°Р·РЅРёС†Р° РјРµР¶РґСѓ СЃСѓРјРјРѕР№ С„Р°РєС‚РѕСЂРѕРІ Р·Р° СЂРѕСЃС‚ Рё РїСЂРѕС‚РёРІ,
+    РІ РїСЂРѕС†РµРЅС‚Р°С… РѕС‚ РёС… РјР°РєСЃРёРјСѓРјР°. Р“РѕСЂРёР·РѕРЅС‚ вЂ” СЌС‚Рѕ С‚Р°Р№РјС„СЂРµР№Рј, РЅР° РєРѕС‚РѕСЂРѕРј СЃС‡РёС‚Р°Р»СЃСЏ
+    СЃРёРіРЅР°Р»: СЃРёРіРЅР°Р» 1С‡ Р¶РёРІС‘С‚ С‡Р°СЃС‹, Р° РЅРµ РґРЅРё. РђР»РіРѕСЂРёС‚Рј РЅРµ Р·РЅР°РµС‚ РЅРѕРІРѕСЃС‚РµР№, Р»РёРєРІРёРґР°С†РёР№
+    Рё РґРµР№СЃС‚РІРёР№ РєСЂСѓРїРЅС‹С… РёРіСЂРѕРєРѕРІ.
+  </div>
+</section>
 </main>
+
+<nav>
+  <button class="on" data-view="check"><span class="ic">рџ“‹</span>Р§РµРєР»РёСЃС‚</button>
+  <button data-view="market"><span class="ic">рџ“€</span>Р С‹РЅРѕРє</button>
+</nav>
 
 <script>
 const $ = id => document.getElementById(id);
 
 const QUESTIONS = [
-  { g: 'Тренд', q: 'Старший тренд (на этом же или старшем ТФ) направлен вверх?', w: 2 },
-  { g: 'Тренд', q: 'Цена выше скользящей средней (20/50)?', w: 1.5 },
-  { g: 'Тренд', q: 'Последние максимумы и минимумы растут?', w: 1.5 },
-  { g: 'Тренд', q: 'Есть сильный импульс вверх (крупные зелёные свечи)?', w: 1 },
+  { g: 'РўСЂРµРЅРґ', q: 'РЎС‚Р°СЂС€РёР№ С‚СЂРµРЅРґ (РЅР° СЌС‚РѕРј Р¶Рµ РёР»Рё СЃС‚Р°СЂС€РµРј РўР¤) РЅР°РїСЂР°РІР»РµРЅ РІРІРµСЂС…?', w: 2 },
+  { g: 'РўСЂРµРЅРґ', q: 'Р¦РµРЅР° РІС‹С€Рµ СЃРєРѕР»СЊР·СЏС‰РµР№ СЃСЂРµРґРЅРµР№ (20/50)?', w: 1.5 },
+  { g: 'РўСЂРµРЅРґ', q: 'РџРѕСЃР»РµРґРЅРёРµ РјР°РєСЃРёРјСѓРјС‹ Рё РјРёРЅРёРјСѓРјС‹ СЂР°СЃС‚СѓС‚?', w: 1.5 },
+  { g: 'РўСЂРµРЅРґ', q: 'Р•СЃС‚СЊ СЃРёР»СЊРЅС‹Р№ РёРјРїСѓР»СЊСЃ РІРІРµСЂС… (РєСЂСѓРїРЅС‹Рµ Р·РµР»С‘РЅС‹Рµ СЃРІРµС‡Рё)?', w: 1 },
 
-  { g: 'Уровни', q: 'Цена у сильной поддержки (не пробитой много раз)?', w: 2 },
-  { g: 'Уровни', q: 'Сопротивление далеко — есть куда расти?', w: 1.5 },
-  { g: 'Уровни', q: 'Цена только что отскочила от уровня?', w: 1 },
+  { g: 'РЈСЂРѕРІРЅРё', q: 'Р¦РµРЅР° Сѓ СЃРёР»СЊРЅРѕР№ РїРѕРґРґРµСЂР¶РєРё (РЅРµ РїСЂРѕР±РёС‚РѕР№ РјРЅРѕРіРѕ СЂР°Р·)?', w: 2 },
+  { g: 'РЈСЂРѕРІРЅРё', q: 'РЎРѕРїСЂРѕС‚РёРІР»РµРЅРёРµ РґР°Р»РµРєРѕ вЂ” РµСЃС‚СЊ РєСѓРґР° СЂР°СЃС‚Рё?', w: 1.5 },
+  { g: 'РЈСЂРѕРІРЅРё', q: 'Р¦РµРЅР° С‚РѕР»СЊРєРѕ С‡С‚Рѕ РѕС‚СЃРєРѕС‡РёР»Р° РѕС‚ СѓСЂРѕРІРЅСЏ?', w: 1 },
 
-  { g: 'Свечи', q: 'Есть бычий паттерн: молот, пин-бар, поглощение вверх?', w: 1.5 },
-  { g: 'Свечи', q: 'Свечи стали меньше (затухание падения)?', w: 1 },
+  { g: 'РЎРІРµС‡Рё', q: 'Р•СЃС‚СЊ Р±С‹С‡РёР№ РїР°С‚С‚РµСЂРЅ: РјРѕР»РѕС‚, РїРёРЅ-Р±Р°СЂ, РїРѕРіР»РѕС‰РµРЅРёРµ РІРІРµСЂС…?', w: 1.5 },
+  { g: 'РЎРІРµС‡Рё', q: 'РЎРІРµС‡Рё СЃС‚Р°Р»Рё РјРµРЅСЊС€Рµ (Р·Р°С‚СѓС…Р°РЅРёРµ РїР°РґРµРЅРёСЏ)?', w: 1 },
 
-  { g: 'Объём', q: 'Объём растёт при движении вверх?', w: 1.5 },
-  { g: 'Объём', q: 'Резких выбросов объёма против движения нет?', w: 1 },
+  { g: 'РћР±СЉС‘Рј', q: 'РћР±СЉС‘Рј СЂР°СЃС‚С‘С‚ РїСЂРё РґРІРёР¶РµРЅРёРё РІРІРµСЂС…?', w: 1.5 },
+  { g: 'РћР±СЉС‘Рј', q: 'Р РµР·РєРёС… РІС‹Р±СЂРѕСЃРѕРІ РѕР±СЉС‘РјР° РїСЂРѕС‚РёРІ РґРІРёР¶РµРЅРёСЏ РЅРµС‚?', w: 1 },
 
-  { g: 'Индикаторы', q: 'RSI выходит из зоны перепроданности?', w: 1 },
-  { g: 'Индикаторы', q: 'MACD пересекается вверх?', w: 1 },
+  { g: 'РРЅРґРёРєР°С‚РѕСЂС‹', q: 'RSI РІС‹С…РѕРґРёС‚ РёР· Р·РѕРЅС‹ РїРµСЂРµРїСЂРѕРґР°РЅРЅРѕСЃС‚Рё?', w: 1 },
+  { g: 'РРЅРґРёРєР°С‚РѕСЂС‹', q: 'MACD РїРµСЂРµСЃРµРєР°РµС‚СЃСЏ РІРІРµСЂС…?', w: 1 },
 
-  { g: 'Риск', q: 'Вы знаете, где поставите стоп-лосс?', w: 2 },
-  { g: 'Риск', q: 'Расстояние до стопа меньше расстояния до цели (соотношение от 1:1,5)?', w: 2 },
-  { g: 'Риск', q: 'Новостей и важных событий в ближайший час не ожидается?', w: 1 },
-  { g: 'Риск', q: 'Позиция не больше допустимого риска на сделку?', w: 1 }
+  { g: 'Р РёСЃРє', q: 'Р’С‹ Р·РЅР°РµС‚Рµ, РіРґРµ РїРѕСЃС‚Р°РІРёС‚Рµ СЃС‚РѕРї-Р»РѕСЃСЃ?', w: 2 },
+  { g: 'Р РёСЃРє', q: 'Р Р°СЃСЃС‚РѕСЏРЅРёРµ РґРѕ СЃС‚РѕРїР° РјРµРЅСЊС€Рµ СЂР°СЃСЃС‚РѕСЏРЅРёСЏ РґРѕ С†РµР»Рё (СЃРѕРѕС‚РЅРѕС€РµРЅРёРµ РѕС‚ 1:1,5)?', w: 2 },
+  { g: 'Р РёСЃРє', q: 'РќРѕРІРѕСЃС‚РµР№ Рё РІР°Р¶РЅС‹С… СЃРѕР±С‹С‚РёР№ РІ Р±Р»РёР¶Р°Р№С€РёР№ С‡Р°СЃ РЅРµ РѕР¶РёРґР°РµС‚СЃСЏ?', w: 1 },
+  { g: 'Р РёСЃРє', q: 'РџРѕР·РёС†РёСЏ РЅРµ Р±РѕР»СЊС€Рµ РґРѕРїСѓСЃС‚РёРјРѕРіРѕ СЂРёСЃРєР° РЅР° СЃРґРµР»РєСѓ?', w: 1 }
 ];
 
 const answers = new Array(QUESTIONS.length).fill(null);
@@ -191,9 +268,9 @@ function renderQuestions(){
     html += `<div class="q">
       <div class="txt">${item.q}</div>
       <div class="seg" data-i="${i}">
-        <button data-v="1">Да</button>
-        <button data-v="-1">Нет</button>
-        <button data-v="0">Не видно</button>
+        <button data-v="1">Р”Р°</button>
+        <button data-v="-1">РќРµС‚</button>
+        <button data-v="0">РќРµ РІРёРґРЅРѕ</button>
       </div>
     </div>`;
   });
@@ -218,7 +295,7 @@ $('file').onchange = () => {
   if (!f) return;
   const img = new Image();
   img.src = URL.createObjectURL(f);
-  img.alt = 'График';
+  img.alt = 'Р“СЂР°С„РёРє';
   $('drop').innerHTML = '';
   $('drop').appendChild(img);
 };
@@ -246,18 +323,18 @@ function calculate(){
 $('calc').onclick = () => {
   const {score, answered, pros, cons} = calculate();
   if (answered < 5){
-    alert('Ответьте хотя бы на 5 пунктов — иначе разбор будет случайным');
+    alert('РћС‚РІРµС‚СЊС‚Рµ С…РѕС‚СЏ Р±С‹ РЅР° 5 РїСѓРЅРєС‚РѕРІ вЂ” РёРЅР°С‡Рµ СЂР°Р·Р±РѕСЂ Р±СѓРґРµС‚ СЃР»СѓС‡Р°Р№РЅС‹Рј');
     return;
   }
 
-  let act = 'ЖДАТЬ';
+  let act = 'Р–Р”РђРўР¬';
   let cls = 'wait';
   let sub = '';
-  if (score >= 45){ act = 'ЛОНГ'; cls = 'long'; sub = 'Перевес факторов за рост'; }
-  else if (score <= -45){ act = 'ШОРТ'; cls = 'short'; sub = 'Перевес факторов за падение'; }
-  else if (score >= 20){ act = 'СКЛОННОСТЬ К ЛОНГУ'; cls = 'long'; sub = 'Слабый перевес — нужен вход на откате'; }
-  else if (score <= -20){ act = 'СКЛОННОСТЬ К ШОРТУ'; cls = 'short'; sub = 'Слабый перевес — нужен вход на отскоке'; }
-  else { sub = 'Факторы уравновешены — нет преимущества у входа'; }
+  if (score >= 45){ act = 'Р›РћРќР“'; cls = 'long'; sub = 'РџРµСЂРµРІРµСЃ С„Р°РєС‚РѕСЂРѕРІ Р·Р° СЂРѕСЃС‚'; }
+  else if (score <= -45){ act = 'РЁРћР Рў'; cls = 'short'; sub = 'РџРµСЂРµРІРµСЃ С„Р°РєС‚РѕСЂРѕРІ Р·Р° РїР°РґРµРЅРёРµ'; }
+  else if (score >= 20){ act = 'РЎРљР›РћРќРќРћРЎРўР¬ Рљ Р›РћРќР“РЈ'; cls = 'long'; sub = 'РЎР»Р°Р±С‹Р№ РїРµСЂРµРІРµСЃ вЂ” РЅСѓР¶РµРЅ РІС…РѕРґ РЅР° РѕС‚РєР°С‚Рµ'; }
+  else if (score <= -20){ act = 'РЎРљР›РћРќРќРћРЎРўР¬ Рљ РЁРћР РўРЈ'; cls = 'short'; sub = 'РЎР»Р°Р±С‹Р№ РїРµСЂРµРІРµСЃ вЂ” РЅСѓР¶РµРЅ РІС…РѕРґ РЅР° РѕС‚СЃРєРѕРєРµ'; }
+  else { sub = 'Р¤Р°РєС‚РѕСЂС‹ СѓСЂР°РІРЅРѕРІРµС€РµРЅС‹ вЂ” РЅРµС‚ РїСЂРµРёРјСѓС‰РµСЃС‚РІР° Сѓ РІС…РѕРґР°'; }
 
   const ticker = ($('ticker').value || '').trim().toUpperCase();
   const tf = $('tf').value;
@@ -268,27 +345,27 @@ $('calc').onclick = () => {
   $('verdict').innerHTML = `
     <div class="verdict ${cls}">
       <div class="act">${act}</div>
-      <div class="sub">${ticker ? ticker + ' · ' + tf + ' · ' : tf + ' · '}${sub}</div>
+      <div class="sub">${ticker ? ticker + ' В· ' + tf + ' В· ' : tf + ' В· '}${sub}</div>
       <div class="gauge">
         <i class="l" style="width:${g}%"></i>
         <i class="s" style="width:${g}%"></i>
         <span class="mid"></span>
       </div>
-      <div class="sub">Отвечено ${answered} из ${QUESTIONS.length} пунктов</div>
+      <div class="sub">РћС‚РІРµС‡РµРЅРѕ ${answered} РёР· ${QUESTIONS.length} РїСѓРЅРєС‚РѕРІ</div>
     </div>`;
 
   $('stats').innerHTML = `
     <div class="stat"><div class="v" style="color:var(--long)">${longPct}%</div>
-      <div class="l">за лонг</div></div>
+      <div class="l">Р·Р° Р»РѕРЅРі</div></div>
     <div class="stat"><div class="v" style="color:var(--short)">${shortPct}%</div>
-      <div class="l">за шорт</div></div>
+      <div class="l">Р·Р° С€РѕСЂС‚</div></div>
     <div class="stat"><div class="v">${Math.abs(Math.round(score))}%</div>
-      <div class="l">перевес</div></div>`;
+      <div class="l">РїРµСЂРµРІРµСЃ</div></div>`;
 
   const list = [];
-  pros.slice(0, 5).forEach(p => list.push(`<div><span class="plus">+</span> <b>за рост:</b> ${p}</div>`));
-  cons.slice(0, 5).forEach(p => list.push(`<div><span class="minus">−</span> <b>против:</b> ${p}</div>`));
-  if (!list.length) list.push('<div>Все ответы — «не видно». Нет данных для вывода.</div>');
+  pros.slice(0, 5).forEach(p => list.push(`<div><span class="plus">+</span> <b>Р·Р° СЂРѕСЃС‚:</b> ${p}</div>`));
+  cons.slice(0, 5).forEach(p => list.push(`<div><span class="minus">в€’</span> <b>РїСЂРѕС‚РёРІ:</b> ${p}</div>`));
+  if (!list.length) list.push('<div>Р’СЃРµ РѕС‚РІРµС‚С‹ вЂ” В«РЅРµ РІРёРґРЅРѕВ». РќРµС‚ РґР°РЅРЅС‹С… РґР»СЏ РІС‹РІРѕРґР°.</div>');
   $('why').innerHTML = list.join('');
 
   $('resultCard').style.display = 'block';
@@ -302,7 +379,178 @@ $('reset').onclick = () => {
   window.scrollTo({top: 0, behavior: 'smooth'});
 };
 
-renderQuestions();
+
+/* ---------- РІРєР»Р°РґРєР° В«Р С‹РЅРѕРєВ» ---------- */
+const PAIRS = ['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','ADAUSDT','DOGEUSDT',
+  'AVAXUSDT','DOTUSDT','LINKUSDT','MATICUSDT','ATOMUSDT','NEARUSDT','APTUSDT',
+  'ARBUSDT','OPUSDT','INJUSDT','SUIUSDT','SEIUSDT','TIAUSDT','LTCUSDT','TRXUSDT',
+  'TONUSDT','PEPEUSDT','SHIBUSDT'];
+
+const TF_LABEL = {'15m':'15 РјРёРЅ','1h':'1 С‡Р°СЃ','4h':'4 С‡Р°СЃР°','1d':'1 РґРµРЅСЊ'};
+
+function ema(values, period){
+  const k = 2 / (period + 1);
+  let e = values[0];
+  for (let i = 1; i < values.length; i++) e = values[i] * k + e * (1 - k);
+  return e;
+}
+
+function rsi(closes, period = 14){
+  if (closes.length < period + 1) return 50;
+  let gain = 0, loss = 0;
+  for (let i = closes.length - period; i < closes.length; i++){
+    const d = closes[i] - closes[i-1];
+    if (d >= 0) gain += d; else loss -= d;
+  }
+  if (loss === 0) return 100;
+  const rs = (gain / period) / (loss / period);
+  return 100 - 100 / (1 + rs);
+}
+
+function analyse(klines){
+  const closes = klines.map(k => parseFloat(k[4]));
+  const volumes = klines.map(k => parseFloat(k[5]));
+  const last = closes[closes.length - 1];
+
+  const ema20 = ema(closes.slice(-60), 20);
+  const ema50 = ema(closes.slice(-120), 50);
+  const r = rsi(closes);
+  const volAvg = volumes.slice(-20).reduce((a,b)=>a+b,0) / 20;
+  const volLast = volumes.slice(-3).reduce((a,b)=>a+b,0) / 3;
+  const volRatio = volAvg ? volLast / volAvg : 1;
+
+  const prevClose = closes[closes.length - 2] || last;
+  const changePct = (last - prevClose) / prevClose * 100;
+
+  let score = 0;
+  const notes = [];
+
+  if (last > ema20){ score += 30; notes.push('С†РµРЅР° РІС‹С€Рµ MA20'); }
+  else { score -= 30; notes.push('С†РµРЅР° РЅРёР¶Рµ MA20'); }
+
+  if (ema20 > ema50){ score += 20; notes.push('MA20 РІС‹С€Рµ MA50'); }
+  else { score -= 20; notes.push('MA20 РЅРёР¶Рµ MA50'); }
+
+  if (r > 70){ score -= 15; notes.push('RSI ' + r.toFixed(0) + ' вЂ” РїРµСЂРµРєСѓРїР»РµРЅРЅРѕСЃС‚СЊ'); }
+  else if (r < 30){ score += 15; notes.push('RSI ' + r.toFixed(0) + ' вЂ” РїРµСЂРµРїСЂРѕРґР°РЅРЅРѕСЃС‚СЊ'); }
+  else notes.push('RSI ' + r.toFixed(0) + ' вЂ” РЅРµР№С‚СЂР°Р»СЊРЅРѕ');
+
+  if (volRatio > 1.4){
+    if (changePct > 0){ score += 20; notes.push('РѕР±СЉС‘Рј СЂР°СЃС‚С‘С‚ РЅР° СЂРѕСЃС‚Рµ'); }
+    else { score -= 20; notes.push('РѕР±СЉС‘Рј СЂР°СЃС‚С‘С‚ РЅР° РїР°РґРµРЅРёРё'); }
+  } else if (volRatio < 0.7){
+    notes.push('РѕР±СЉС‘Рј РЅРёР·РєРёР№ вЂ” СЃР»Р°Р±РѕРµ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ');
+  }
+
+  if (changePct > 1){ score += 10; notes.push('РїРѕСЃР»РµРґРЅСЏСЏ СЃРІРµС‡Р° СЂР°СЃС‚С‘С‚'); }
+  if (changePct < -1){ score -= 10; notes.push('РїРѕСЃР»РµРґРЅСЏСЏ СЃРІРµС‡Р° РїР°РґР°РµС‚'); }
+
+  score = Math.max(-100, Math.min(100, score));
+
+  let verdict, cls;
+  if (score >= 55){ verdict = 'Р›РћРќР“'; cls = 'long'; }
+  else if (score <= -55){ verdict = 'РЁРћР Рў'; cls = 'short'; }
+  else { verdict = 'РќР•Рў Р’РҐРћР”Рђ'; cls = 'neutral'; }
+
+  return {last, score, verdict, cls, rsi: r, volRatio, changePct, notes};
+}
+
+async function fetchKlines(symbol, interval){
+  const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=150`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+function setStatus(text, isErr){
+  const el = $('marketStatus');
+  el.className = isErr ? 'empty' : 'empty';
+  el.innerHTML = text;
+}
+
+$('loadMarket').onclick = async () => {
+  const tf = $('mTf').value;
+  const limit = Number($('mLimit').value);
+  const pairs = PAIRS.slice(0, limit);
+  const out = $('marketOut');
+  out.innerHTML = '';
+
+  $('loadMarket').disabled = true;
+  setStatus('Р—Р°РіСЂСѓР¶Р°СЋ РґР°РЅРЅС‹Рµ СЃ Р±РёСЂР¶РёвЂ¦');
+
+  const results = [];
+  let failed = 0;
+
+  for (const sym of pairs){
+    try {
+      const klines = await fetchKlines(sym, tf);
+      const a = analyse(klines);
+      results.push({sym, ...a});
+    } catch (e){
+      failed++;
+    }
+  }
+
+  $('loadMarket').disabled = false;
+
+  if (!results.length){
+    setStatus('РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РґР°РЅРЅС‹Рµ. РџСЂРѕРІРµСЂСЊС‚Рµ РёРЅС‚РµСЂРЅРµС‚ РёР»Рё РґРѕСЃС‚СѓРї Рє Р±РёСЂР¶Рµ.', true);
+    return;
+  }
+
+  results.sort((a, b) => b.score - a.score);
+  const longs = results.filter(r => r.score >= 55).length;
+  const shorts = results.filter(r => r.score <= -55).length;
+
+  setStatus(`РћР±РЅРѕРІР»РµРЅРѕ ${results.length} РјРѕРЅРµС‚ В· ${TF_LABEL[tf]} В· Р»РѕРЅРі: ${longs}, С€РѕСЂС‚: ${shorts}` +
+    (failed ? ` В· РѕС€РёР±РѕРє: ${failed}` : ''));
+
+  out.innerHTML = results.map(r => {
+    const s = Math.abs(r.score) / 2;
+    const meter = r.score > 0
+      ? `<div class="meter"><i class="l" style="width:${s}%"></i></div>`
+      : `<div class="meter"><i class="s" style="width:${s}%"></i></div>`;
+    return `
+    <div class="coin">
+      <div class="row1">
+        <div>
+          <div class="sym"><span>${r.sym.replace('USDT','')}</span><span class="tag">${TF_LABEL[tf]}</span></div>
+          <div class="price">$${r.last.toLocaleString('en-US', {maximumFractionDigits: r.last < 1 ? 6 : 2})}</div>
+        </div>
+        <div class="sig ${r.cls}">${r.verdict}</div>
+      </div>
+      ${meter}
+      <div class="bars">
+        <span class="${r.changePct >= 0 ? 'up' : 'dn'}">СЃРІРµС‡Р° ${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%</span>
+        <span>RSI ${r.rsi.toFixed(0)}</span>
+        <span>РѕР±СЉС‘Рј Г—${r.volRatio.toFixed(1)}</span>
+        <span>РїРµСЂРµРІРµСЃ ${r.score > 0 ? '+' : ''}${r.score}</span>
+      </div>
+      <div class="note">${r.notes.join(' В· ')}</div>
+    </div>`;
+  }).join('');
+};
+
+/* ---------- РїРµСЂРµРєР»СЋС‡РµРЅРёРµ РІРєР»Р°РґРѕРє ---------- */
+const META = {
+  check: ['ChartCheck', 'Р Р°Р·Р±РѕСЂ РіСЂР°С„РёРєР° РїРµСЂРµРґ РІС…РѕРґРѕРј РІ СЃРґРµР»РєСѓ'],
+  market: ['РЎРёРіРЅР°Р»С‹ СЂС‹РЅРєР°', 'Р”Р°РЅРЅС‹Рµ СЃ Р±РёСЂР¶Рё РІ СЂРµР°Р»СЊРЅРѕРј РІСЂРµРјРµРЅРё']
+};
+
+document.querySelectorAll('nav button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    const v = b.dataset.view;
+    document.querySelectorAll('.view').forEach(s => s.classList.remove('active'));
+    $('view-' + v).classList.add('active');
+    $('h1') || (document.querySelector('header h1').textContent = META[v][0]);
+    $('subtitle').textContent = META[v][1];
+    window.scrollTo(0, 0);
+  };
+});
+
+
 </script>
 </body>
 </html>
