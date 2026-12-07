@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ChartCheck">
+<title>ChartCheck — разбор графика перед сделкой</title>
+<style>
+:root{
+  --bg:#0f1115; --card:#181c23; --card2:#20252e; --line:#2b323d;
+  --text:#eef2f7; --muted:#8d99ab; --accent:#4ade80; --accent2:#38bdf8;
+  --warn:#fbbf24; --danger:#f87171; --long:#4ade80; --short:#f87171;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  font-size:16px;line-height:1.45}
+header{position:sticky;top:0;z-index:20;background:rgba(15,17,21,.94);
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
+  padding:calc(14px + env(safe-area-inset-top)) 16px 12px}
+.made-by{font-size:10.5px;color:var(--accent2);letter-spacing:.6px;
+  text-transform:uppercase;opacity:.8;margin:0 0 4px}
+header h1{margin:0;font-size:19px;letter-spacing:-.2px}
+header p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+main{padding:14px 14px 24px;max-width:820px;margin:0 auto}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:600;color:#fff}
+.hint{font-size:12.5px;color:var(--muted);margin:0 0 12px;line-height:1.5}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;background:var(--card2);border:1px solid var(--line);
+  color:var(--text);border-radius:11px;padding:11px 12px;font-size:16px;outline:none}
+input:focus,select:focus{border-color:var(--accent2)}
+button{font-family:inherit;font-size:15px;font-weight:600;border:none;border-radius:12px;
+  padding:13px 16px;cursor:pointer}
+.btn-primary{background:linear-gradient(135deg,#4ade80,#22c55e);color:#062012;width:100%}
+.btn-ghost{background:var(--card2);color:var(--text);border:1px solid var(--line);width:100%}
+.spacer{height:10px}
+
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px 14px;
+  text-align:center;color:var(--muted);font-size:13.5px;cursor:pointer}
+.drop:hover{border-color:var(--accent2)}
+.drop img{max-width:100%;max-height:320px;border-radius:10px;display:block;margin:0 auto}
+.drop .plus{font-size:26px;display:block;margin-bottom:6px;color:var(--accent2)}
+
+.group{margin-bottom:16px}
+.group h3{font-size:12px;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.6px;margin:0 0 8px;font-weight:600}
+.q{padding:10px 0;border-bottom:1px solid var(--line)}
+.q:last-child{border-bottom:none}
+.q .txt{font-size:14px;margin-bottom:8px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;background:var(--card2);color:var(--muted);border:1px solid var(--line);
+  font-size:12.5px;font-weight:600;padding:9px 6px;border-radius:10px}
+.seg button.on[data-v="1"]{background:rgba(74,222,128,.16);border-color:var(--accent);color:var(--accent)}
+.seg button.on[data-v="-1"]{background:rgba(248,113,113,.16);border-color:var(--danger);color:var(--danger)}
+.seg button.on[data-v="0"]{background:rgba(141,153,171,.14);border-color:#4a5666;color:#c3ccd9}
+
+.verdict{border-radius:18px;padding:18px;text-align:center;margin-bottom:12px}
+.verdict.long{background:linear-gradient(135deg,rgba(74,222,128,.14),rgba(34,197,94,.06));
+  border:1px solid rgba(74,222,128,.4)}
+.verdict.short{background:linear-gradient(135deg,rgba(248,113,113,.14),rgba(239,68,68,.06));
+  border:1px solid rgba(248,113,113,.4)}
+.verdict.wait{background:rgba(141,153,171,.08);border:1px solid var(--line)}
+.verdict .act{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.verdict.long .act{color:var(--long)}
+.verdict.short .act{color:var(--short)}
+.verdict.wait .act{color:var(--muted)}
+.verdict .sub{font-size:13px;color:var(--muted);margin-top:5px}
+
+.gauge{height:14px;background:#2b323d;border-radius:99px;overflow:hidden;position:relative;margin:14px 0 8px}
+.gauge i{position:absolute;top:0;bottom:0;border-radius:99px;transition:width .35s}
+.gauge .l{left:0;background:linear-gradient(90deg,#22c55e,#4ade80)}
+.gauge .s{right:0;background:linear-gradient(90deg,#f87171,#ef4444)}
+.gauge .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#5a6778}
+
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.stat{background:var(--card2);border-radius:12px;padding:11px 8px;text-align:center}
+.stat .v{font-size:19px;font-weight:700}
+.stat .l{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-top:2px}
+
+.why{font-size:13px;margin-top:12px}
+.why div{padding:5px 0;color:var(--muted)}
+.why b{color:var(--text)}
+.why .plus{color:var(--long)}
+.why .minus{color:var(--short)}
+
+.warn{background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.35);
+  border-radius:12px;padding:12px;font-size:12.5px;color:#f3d38a;line-height:1.55;margin-top:12px}
+.empty{color:var(--muted);font-size:13.5px;text-align:center;padding:18px 8px}
+.mini{font-size:11.5px;color:var(--muted);text-align:center;margin-top:14px;line-height:1.5}
+</style>
+</head>
+<body>
+<header>
+  <p class="made-by">сделал Dr.Dubinin</p>
+  <h1>ChartCheck</h1>
+  <p id="subtitle">Разбор графика перед входом в сделку</p>
+</header>
+
+<main>
+  <div class="card">
+    <h2>1. График</h2>
+    <p class="hint">Загрузите скриншот графика — он будет перед глазами, пока отвечаете
+      на вопросы. Сам анализ делаете вы: сайт считает перевес факторов.</p>
+    <div class="drop" id="drop">
+      <span class="plus">＋</span>
+      Нажмите, чтобы выбрать фото графика
+    </div>
+    <input id="file" type="file" accept="image/*" hidden>
+    <div class="spacer"></div>
+    <div class="grid">
+      <div><label>Монета / тикер</label><input id="ticker" placeholder="BTCUSDT"></div>
+      <div><label>Таймфрейм</label>
+        <select id="tf">
+          <option>1м</option><option>5м</option><option selected>15м</option>
+          <option>1ч</option><option>4ч</option><option>1д</option>
+        </select></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Чеклист</h2>
+    <p class="hint">Смотрите на график и отвечайте. «Нет / не видно» — тоже ответ.</p>
+    <div id="questions"></div>
+    <button class="btn-primary" id="calc">Показать разбор</button>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none">
+    <h2>3. Разбор</h2>
+    <div id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="why" id="why"></div>
+    <div class="warn" id="warn">
+      <b>Это не инвестиционный совет.</b> Проценты ниже — доля совпавших факторов
+      в чеклисте, а не вероятность заработка. Рынок может пойти против сигнала
+      в любой момент. Решение и риск — только на вас.
+    </div>
+    <div class="spacer"></div>
+    <button class="btn-ghost" id="reset">Сбросить чеклист</button>
+  </div>
+
+  <p class="mini">ChartCheck · сделал Dr.Dubinin</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const QUESTIONS = [
+  { g: 'Тренд', q: 'Старший тренд (на этом же или старшем ТФ) направлен вверх?', w: 2 },
+  { g: 'Тренд', q: 'Цена выше скользящей средней (20/50)?', w: 1.5 },
+  { g: 'Тренд', q: 'Последние максимумы и минимумы растут?', w: 1.5 },
+  { g: 'Тренд', q: 'Есть сильный импульс вверх (крупные зелёные свечи)?', w: 1 },
+
+  { g: 'Уровни', q: 'Цена у сильной поддержки (не пробитой много раз)?', w: 2 },
+  { g: 'Уровни', q: 'Сопротивление далеко — есть куда расти?', w: 1.5 },
+  { g: 'Уровни', q: 'Цена только что отскочила от уровня?', w: 1 },
+
+  { g: 'Свечи', q: 'Есть бычий паттерн: молот, пин-бар, поглощение вверх?', w: 1.5 },
+  { g: 'Свечи', q: 'Свечи стали меньше (затухание падения)?', w: 1 },
+
+  { g: 'Объём', q: 'Объём растёт при движении вверх?', w: 1.5 },
+  { g: 'Объём', q: 'Резких выбросов объёма против движения нет?', w: 1 },
+
+  { g: 'Индикаторы', q: 'RSI выходит из зоны перепроданности?', w: 1 },
+  { g: 'Индикаторы', q: 'MACD пересекается вверх?', w: 1 },
+
+  { g: 'Риск', q: 'Вы знаете, где поставите стоп-лосс?', w: 2 },
+  { g: 'Риск', q: 'Расстояние до стопа меньше расстояния до цели (соотношение от 1:1,5)?', w: 2 },
+  { g: 'Риск', q: 'Новостей и важных событий в ближайший час не ожидается?', w: 1 },
+  { g: 'Риск', q: 'Позиция не больше допустимого риска на сделку?', w: 1 }
+];
+
+const answers = new Array(QUESTIONS.length).fill(null);
+
+function renderQuestions(){
+  const box = $('questions');
+  let html = '';
+  let lastGroup = '';
+  QUESTIONS.forEach((item, i) => {
+    if (item.g !== lastGroup){
+      if (lastGroup) html += '</div>';
+      html += `<div class="group"><h3>${item.g}</h3>`;
+      lastGroup = item.g;
+    }
+    html += `<div class="q">
+      <div class="txt">${item.q}</div>
+      <div class="seg" data-i="${i}">
+        <button data-v="1">Да</button>
+        <button data-v="-1">Нет</button>
+        <button data-v="0">Не видно</button>
+      </div>
+    </div>`;
+  });
+  html += '</div>';
+  box.innerHTML = html;
+
+  box.querySelectorAll('.seg').forEach(seg => {
+    const i = Number(seg.dataset.i);
+    seg.querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        answers[i] = Number(b.dataset.v);
+        seg.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+        b.classList.add('on');
+      };
+    });
+  });
+}
+
+$('drop').onclick = () => $('file').click();
+$('file').onchange = () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  const img = new Image();
+  img.src = URL.createObjectURL(f);
+  img.alt = 'График';
+  $('drop').innerHTML = '';
+  $('drop').appendChild(img);
+};
+
+function calculate(){
+  let weighted = 0;
+  let total = 0;
+  let answered = 0;
+  const pros = [];
+  const cons = [];
+
+  QUESTIONS.forEach((item, i) => {
+    const a = answers[i];
+    total += item.w;
+    if (a === null) return;
+    answered++;
+    if (a === 1){ weighted += item.w; pros.push(item.q); }
+    if (a === -1){ weighted -= item.w; cons.push(item.q); }
+  });
+
+  const score = total ? (weighted / total) * 100 : 0;
+  return {score, answered, pros, cons};
+}
+
+$('calc').onclick = () => {
+  const {score, answered, pros, cons} = calculate();
+  if (answered < 5){
+    alert('Ответьте хотя бы на 5 пунктов — иначе разбор будет случайным');
+    return;
+  }
+
+  let act = 'ЖДАТЬ';
+  let cls = 'wait';
+  let sub = '';
+  if (score >= 45){ act = 'ЛОНГ'; cls = 'long'; sub = 'Перевес факторов за рост'; }
+  else if (score <= -45){ act = 'ШОРТ'; cls = 'short'; sub = 'Перевес факторов за падение'; }
+  else if (score >= 20){ act = 'СКЛОННОСТЬ К ЛОНГУ'; cls = 'long'; sub = 'Слабый перевес — нужен вход на откате'; }
+  else if (score <= -20){ act = 'СКЛОННОСТЬ К ШОРТУ'; cls = 'short'; sub = 'Слабый перевес — нужен вход на отскоке'; }
+  else { sub = 'Факторы уравновешены — нет преимущества у входа'; }
+
+  const ticker = ($('ticker').value || '').trim().toUpperCase();
+  const tf = $('tf').value;
+  const longPct = Math.max(0, Math.round((score + 100) / 2));
+  const shortPct = 100 - longPct;
+  const g = Math.max(0, Math.min(50, Math.abs(score) / 2));
+
+  $('verdict').innerHTML = `
+    <div class="verdict ${cls}">
+      <div class="act">${act}</div>
+      <div class="sub">${ticker ? ticker + ' · ' + tf + ' · ' : tf + ' · '}${sub}</div>
+      <div class="gauge">
+        <i class="l" style="width:${g}%"></i>
+        <i class="s" style="width:${g}%"></i>
+        <span class="mid"></span>
+      </div>
+      <div class="sub">Отвечено ${answered} из ${QUESTIONS.length} пунктов</div>
+    </div>`;
+
+  $('stats').innerHTML = `
+    <div class="stat"><div class="v" style="color:var(--long)">${longPct}%</div>
+      <div class="l">за лонг</div></div>
+    <div class="stat"><div class="v" style="color:var(--short)">${shortPct}%</div>
+      <div class="l">за шорт</div></div>
+    <div class="stat"><div class="v">${Math.abs(Math.round(score))}%</div>
+      <div class="l">перевес</div></div>`;
+
+  const list = [];
+  pros.slice(0, 5).forEach(p => list.push(`<div><span class="plus">+</span> <b>за рост:</b> ${p}</div>`));
+  cons.slice(0, 5).forEach(p => list.push(`<div><span class="minus">−</span> <b>против:</b> ${p}</div>`));
+  if (!list.length) list.push('<div>Все ответы — «не видно». Нет данных для вывода.</div>');
+  $('why').innerHTML = list.join('');
+
+  $('resultCard').style.display = 'block';
+  $('resultCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+};
+
+$('reset').onclick = () => {
+  answers.fill(null);
+  renderQuestions();
+  $('resultCard').style.display = 'none';
+  window.scrollTo({top: 0, behavior: 'smooth'});
+};
+
+renderQuestions();
+</script>
+</body>
+</html>
