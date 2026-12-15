@@ -463,6 +463,28 @@ def api_order():
     })
 
 
+@app.post("/api/order/confirm")
+def api_order_confirm():
+    data = request.get_json(force=True, silent=True) or {}
+    order_id = str(data.get("order_id") or "").strip()
+    if not order_id:
+        return jsonify({"ok": False, "error": "Не указан номер заказа"}), 400
+    db = get_db()
+    row = db.execute("SELECT id, status FROM orders WHERE public_id=?", (order_id,)).fetchone()
+    if not row:
+        db.close()
+        return jsonify({"ok": False, "error": "Заказ не найден"}), 404
+    db.execute("UPDATE orders SET status=? WHERE id=?", ("оплата подтверждена", row["id"]))
+    db.commit()
+    db.close()
+    return jsonify({
+        "ok": True,
+        "order_id": order_id,
+        "status": "оплата подтверждена",
+        "message": "Спасибо! Мы проверим поступление средств и свяжемся с вами по указанному контакту.",
+    })
+
+
 @app.get("/api/orders")
 def api_orders():
     db = get_db()

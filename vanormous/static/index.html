@@ -111,13 +111,9 @@ button:disabled{opacity:.55;cursor:default}
 .lot{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;
   display:flex;flex-direction:column;position:relative;transition:border-color .15s,transform .12s}
 .lot:hover{border-color:var(--accent);transform:translateY(-2px)}
-.lot-img{height:150px;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;
-  margin:8px 8px 0;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.16);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14);
-  background:radial-gradient(circle at 50% 42%, var(--c1,#3b2f8f) 0%, var(--c2,#241d63) 76%, var(--c2,#241d63) 100%)}
-.lot-img::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.5;
-  background-image:radial-gradient(var(--pat,#3b2f8f) 1.4px, transparent 1.6px);background-size:16px 16px}
-.lot-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:8px;z-index:1}
+.lot-img{height:165px;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  overflow:hidden;background:var(--c2,#241d63)}
+.lot-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
 .lot-ph{font-size:32px;font-weight:800;color:rgba(255,255,255,.9);position:relative;z-index:1}
 .serial{position:absolute;left:8px;top:8px;z-index:2;font-size:10.5px;font-weight:700;
   background:rgba(0,0,0,.62);color:#fff;padding:2px 7px;border-radius:7px}
@@ -128,7 +124,6 @@ button:disabled{opacity:.55;cursor:default}
 .lot-sub{font-size:11.5px;color:var(--muted);margin-top:3px}
 .lot-price{font-size:19px;font-weight:800;color:var(--accent2);margin-top:8px;letter-spacing:-.2px}
 .lot-sec{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.lot-venue{font-size:11px;color:var(--long);margin-top:5px}
 .lot .buy{margin:8px 10px 10px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;
   font-size:13px;padding:10px 8px;border-radius:11px}
 .more{display:block;margin:16px auto 0;padding:12px 22px}
@@ -142,13 +137,19 @@ button:disabled{opacity:.55;cursor:default}
 .modal h2{margin:0 36px 4px 0;font-size:19px}
 .modal .m-sub{color:var(--muted);font-size:12.5px;margin-bottom:12px}
 
-.lot-hero{height:230px;border-radius:18px;margin-bottom:12px;position:relative;overflow:hidden;
-  border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.14);
-  background:radial-gradient(circle at 50% 42%, var(--c1,#3b2f8f) 0%, var(--c2,#241d63) 76%, var(--c2,#241d63) 100%);
-  display:flex;align-items:center;justify-content:center}
-.lot-hero::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.5;
-  background-image:radial-gradient(var(--pat,#3b2f8f) 1.6px, transparent 1.8px);background-size:18px 18px}
-.lot-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:12px;z-index:1}
+.lot-hero{height:340px;margin:-18px -18px 14px;border-radius:18px 18px 0 0;position:relative;overflow:hidden;
+  background:var(--c2,#241d63);display:flex;align-items:center;justify-content:center}
+.lot-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.lot-hero::after{content:'';position:absolute;left:0;right:0;bottom:0;height:130px;z-index:2;pointer-events:none;
+  background:linear-gradient(to top,rgba(0,0,0,.46),rgba(0,0,0,0))}
+.lot-hero-text{position:absolute;left:12px;right:12px;bottom:14px;z-index:3;text-align:center;pointer-events:none;
+  text-shadow:0 1px 8px rgba(0,0,0,.45)}
+.lot-hero-title{font-size:21px;font-weight:800;color:#fff;letter-spacing:-.2px;line-height:1.2;word-break:break-word}
+.lot-hero-title span{font-weight:600;opacity:.9}
+.lot-hero-sub{font-size:14px;color:rgba(255,255,255,.88);margin-top:3px}
+#lotModalBox .close{left:8px;right:auto;top:6px;color:#fff;z-index:6;text-shadow:0 1px 6px rgba(0,0,0,.45)}
+.pay-confirmed{background:rgba(74,222,128,.14);border:1px solid rgba(74,222,128,.45);color:#b9f3ce;
+  border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45}
 .attrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 12px}
 .attr{background:var(--card2);border-radius:11px;padding:9px 11px;font-size:12.5px}
 .attr span{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.4px}
@@ -196,7 +197,8 @@ button:disabled{opacity:.55;cursor:default}
   .card .price-rub{font-size:17px}
   .card .nm{font-size:13px;min-height:32px}
   .lots{grid-template-columns:repeat(2,1fr);gap:9px}
-  .lot-img{height:118px}
+  .lot-img{height:132px}
+  .lot-hero{height:260px}
   .lot-price{font-size:17px}
   .coll-img{width:72px;height:72px;flex-basis:72px}
   .attrs{grid-template-columns:1fr}
@@ -220,7 +222,7 @@ button:disabled{opacity:.55;cursor:default}
     <div class="hero">
       <div>
         <h1>Каталог подарков Telegram</h1>
-        <p id="feesLine">Цены с биржи salestracker.tg</p>
+        <p id="feesLine">Каталог подарков Telegram</p>
       </div>
       <div class="upd" id="upd"><span class="dot"></span>загрузка…</div>
     </div>
@@ -267,8 +269,7 @@ button:disabled{opacity:.55;cursor:default}
 </main>
 
 <div class="foot" id="footNote">
-  Цены обновляются автоматически каждые 5 секунд. В цену входит цена лота на бирже + комиссия
-  трейдера + комиссия за вывод с биржи + комиссия магазина.
+  Цены обновляются автоматически каждые 5 секунд.
 </div>
 
 <!-- модалка лота -->
@@ -369,8 +370,7 @@ async function loadCatalog(silent){
     catalog = data.items || [];
     $('rates').innerHTML = 'TON <b>$' + fmtNum(data.rates.ton_usd, 3) + '</b> · USD <b>' + fmtNum(data.rates.usd_rub, 2) + ' ₽</b>';
     if (data.fees_cfg){
-      $('feesLine').textContent = 'Биржа salestracker.tg · магазин ' + data.fees_cfg.shop + '% · трейдер ' +
-        data.fees_cfg.trader + '% · вывод ' + data.fees_cfg.withdraw + '%';
+      $('feesLine').textContent = 'Комиссии учтены в цене';
     }
     $('upd').className = 'upd';
     $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + (data.updated_text || '—');
@@ -483,7 +483,6 @@ function lotCard(it){
       '<div class="lot-sub">фон: ' + esc(bd.name || '—') + (bd.rarity ? ' · ' + esc(bd.rarity) + '%' : '') + '</div>' +
       '<div class="lot-price">' + fmtNum(p.total_rub) + ' ₽</div>' +
       '<div class="lot-sec">$' + fmtNum(p.total_usd, 2) + ' · ' + fmtNum(p.total_ton, 2) + ' TON</div>' +
-      '<div class="lot-venue">В продаже: ' + esc(it.venue || '—') + '</div>' +
     '</div>' +
     '<button class="buy" data-buy="' + esc(it.id) + '">Купить</button>' +
   '</div>';
@@ -580,6 +579,10 @@ function closeModals(){
   document.body.style.overflow = '';
 }
 
+function spacedSerial(n){
+  return String(n == null ? '' : n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
 function openLot(it){
   const p = it.price || {};
   const md = it.model || {}, bd = it.backdrop || {};
@@ -587,9 +590,13 @@ function openLot(it){
   const box = $('lotModalBox');
   box.innerHTML =
     '<button class="close" id="closeLot">×</button>' +
-    '<div class="lot-hero" style="' + esc(tgVars(it.colors)) + '">' + imgTag(it.art || it.image || it.thumb, it.title) + '</div>' +
-    '<h2>' + esc(it.title || it.gift_name) + '</h2>' +
-    '<div class="m-sub">' + esc(it.gift_name) + ' · номер #' + esc(it.serial) + '</div>' +
+    '<div class="lot-hero" style="' + esc(tgVars(it.colors)) + '">' +
+      imgTag(it.art || it.image || it.thumb, it.title) +
+      '<div class="lot-hero-text">' +
+        '<div class="lot-hero-title">' + esc(it.gift_name) + ' <span>#' + esc(spacedSerial(it.serial)) + '</span></div>' +
+        '<div class="lot-hero-sub">' + esc(md.name || '') + '</div>' +
+      '</div>' +
+    '</div>' +
     '<div class="attrs">' +
       '<div class="attr"><span>Модель</span><b>' + esc(md.name || '—') + (md.rarity ? ' · ' + esc(md.rarity) + '%' : '') + '</b></div>' +
       '<div class="attr"><span>Фон</span><b>' + esc(bd.name || '—') + (bd.rarity ? ' · ' + esc(bd.rarity) + '%' : '') + '</b></div>' +
@@ -668,7 +675,7 @@ function openOrder(it){
   box.innerHTML =
     '<button class="close" id="closeOrder">×</button>' +
     '<h2>Оформление заказа</h2>' +
-    '<div class="m-sub">Заполните контакт и переведите сумму по реквизитам</div>' +
+    '<div class="m-sub">Заполните контакт и выберите способ оплаты</div>' +
     '<div class="summary"><div><b>' + esc(it.title || it.gift_name) + '</b></div>' +
       '<div style="margin-top:4px">' + fmtNum(p.total_rub) + ' ₽ · ' + fmtNum(p.total_ton, 2) + ' TON</div></div>' +
     '<div class="field"><label>Контакт для связи (Telegram @username или телефон)</label>' +
@@ -678,22 +685,19 @@ function openOrder(it){
       '<option value="TON">TON — кошелёк</option></select></div>' +
     '<div class="field"><label>Валюта оплаты</label><select id="oCurrency">' +
       '<option value="RUB">Рубли (₽)</option><option value="TON">TON</option></select></div>' +
-    '<div id="payDetails"></div>' +
     '<div class="field"><label>Комментарий (необязательно)</label><textarea id="oComment" placeholder="Пожелания…"></textarea></div>' +
     '<button class="btn-primary" id="oSubmit">Оформить заказ</button>' +
-    '<div class="hint">После оформления переведите сумму по указанным реквизитам — после поступления оплаты с вами свяжутся по указанному контакту.</div>';
+    '<div class="hint">Реквизиты для оплаты появятся после оформления заказа. После перевода нажмите «Подтвердить оплату».</div>';
 
-  function syncPay(){
+  function syncCurrency(){
     const method = $('oMethod').value;
     $('oCurrency').value = method === 'TON' ? 'TON' : 'RUB';
-    $('payDetails').innerHTML = payDetailsHtml(method, p.total_rub, p.total_ton);
-    bindCopy($('payDetails'));
   }
-  syncPay();
-  $('oMethod').onchange = syncPay;
+  syncCurrency();
+  $('oMethod').onchange = syncCurrency;
   $('oCurrency').onchange = () => {
     $('oMethod').value = $('oCurrency').value === 'TON' ? 'TON' : 'СБП';
-    syncPay();
+    syncCurrency();
   };
   $('closeOrder').onclick = closeModals;
   modal.onclick = (e) => { if (e.target === modal) closeModals(); };
@@ -724,10 +728,33 @@ function openOrder(it){
         '<div class="m-sub" style="margin-top:8px">' + esc(it.title || it.gift_name) + '</div>' +
         '<div style="height:8px"></div>' + paymentBlock(pm) +
         '<div class="hint" style="margin-top:4px">' + esc(data.message) + '</div>' +
-        '<div style="height:14px"></div><button class="btn-primary" id="okClose">Готово</button></div>';
+        '<div style="height:12px"></div>' +
+        '<button class="btn-primary" id="payConfirm">Подтвердить оплату</button>' +
+        '<div style="height:8px"></div>' +
+        '<button class="btn-ghost" id="okClose" style="width:100%">Закрыть</button></div>';
       bindCopy(box);
       $('closeOrder2').onclick = closeModals;
       $('okClose').onclick = closeModals;
+      $('payConfirm').onclick = async () => {
+        const btn = $('payConfirm');
+        if (btn) btn.disabled = true;
+        try {
+          const rr = await fetch('/api/order/confirm', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ order_id: data.order_id })
+          });
+          const cd = await rr.json();
+          if (!cd.ok) throw new Error(cd.error || 'Ошибка');
+          const b = $('payConfirm');
+          if (b){
+            const div = document.createElement('div');
+            div.className = 'pay-confirmed';
+            div.textContent = '✓ Оплата подтверждена. ' + (cd.message || '');
+            b.replaceWith(div);
+          }
+          toast('Оплата подтверждена');
+        } catch (e){ toast(e.message); if (btn) btn.disabled = false; }
+      };
     } catch (e){ toast(e.message); $('oSubmit').disabled = false; }
   };
 }
