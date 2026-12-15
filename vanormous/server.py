@@ -429,6 +429,13 @@ def api_orders():
     return jsonify({"ok": True, "orders": [dict(r) for r in rows]})
 
 
+@app.route("/<path:any_path>")
+def spa_fallback(any_path):
+    if any_path.startswith("api/"):
+        return jsonify({"ok": False, "error": "not found"}), 404
+    return send_from_directory(STATIC_DIR, "index.html")
+
+
 def _rates_loop():
     while True:
         refresh_rates()
