@@ -150,6 +150,12 @@ button:disabled{opacity:.55;cursor:default}
 #lotModalBox .close{left:8px;right:auto;top:6px;color:#fff;z-index:6;text-shadow:0 1px 6px rgba(0,0,0,.45)}
 .pay-confirmed{background:rgba(74,222,128,.14);border:1px solid rgba(74,222,128,.45);color:#b9f3ce;
   border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45}
+.pay-timer{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.4);border-radius:12px;
+  padding:10px 12px;margin-top:10px;text-align:center}
+.pay-timer b{display:block;font-size:16px;color:var(--amber);letter-spacing:.2px}
+.pay-timer span{display:block;font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.4}
+.pay-timer.expired{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.45)}
+.pay-timer.expired b{color:#f87171}
 .attrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 12px}
 .attr{background:var(--card2);border-radius:11px;padding:9px 11px;font-size:12.5px}
 .attr span{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.4px}
@@ -571,7 +577,32 @@ async function serialSearch(){
 }
 
 /* ================= МОДАЛКИ ================= */
+let payTimerInt = null;
+function stopPayTimer(){
+  if (payTimerInt){ clearInterval(payTimerInt); payTimerInt = null; }
+}
+function startPayTimer(deadlineTs){
+  stopPayTimer();
+  const el = $('payTimer');
+  if (!el) return;
+  function tick(){
+    const left = Math.round(deadlineTs - Date.now() / 1000);
+    if (left > 0){
+      const m = Math.floor(left / 60), s = left % 60;
+      el.className = 'pay-timer';
+      el.innerHTML = '<b>Осталось на оплату: ' + m + ':' + String(s).padStart(2, '0') + '</b>' +
+        '<span>На оплату заказа отведено 15 минут. После перевода нажмите «Подтвердить оплату».</span>';
+    } else {
+      el.className = 'pay-timer expired';
+      el.innerHTML = '<b>Время на оплату истекло</b>' +
+        '<span>Срок в 15 минут прошёл. Если вы уже перевели деньги — нажмите «Подтвердить оплату» или свяжитесь с нами.</span>';
+    }
+  }
+  tick();
+  payTimerInt = setInterval(tick, 1000);
+}
 function closeModals(){
+  stopPayTimer();
   $('lotModal').classList.remove('show');
   $('orderModal').classList.remove('show');
   document.body.style.overflow = '';
@@ -686,7 +717,7 @@ function openOrder(it){
       '<option value="RUB">Рубли (₽)</option><option value="TON">TON</option></select></div>' +
     '<div class="field"><label>Комментарий (необязательно)</label><textarea id="oComment" placeholder="Пожелания…"></textarea></div>' +
     '<button class="btn-primary" id="oSubmit">Оформить заказ</button>' +
-    '<div class="hint">Реквизиты для оплаты появятся после оформления заказа. После перевода нажмите «Подтвердить оплату».</div>';
+    '<div class="hint">Реквизиты для оплаты появятся после оформления заказа. На оплату отведено 15 минут. После перевода нажмите «Подтвердить оплату».</div>';
 
   function syncCurrency(){
     const method = $('oMethod').value;
@@ -727,11 +758,13 @@ function openOrder(it){
         '<div class="m-sub" style="margin-top:8px">' + esc(it.title || it.gift_name) + '</div>' +
         '<div style="height:8px"></div>' + paymentBlock(pm) +
         '<div class="hint" style="margin-top:4px">' + esc(data.message) + '</div>' +
-        '<div style="height:12px"></div>' +
+        '<div class="pay-timer" id="payTimer"></div>' +
+        '<div style="height:10px"></div>' +
         '<button class="btn-primary" id="payConfirm">Подтвердить оплату</button>' +
         '<div style="height:8px"></div>' +
         '<button class="btn-ghost" id="okClose" style="width:100%">Закрыть</button></div>';
       bindCopy(box);
+      startPayTimer(Number(data.payment_deadline_ts) || (Math.floor(Date.now() / 1000) + 15 * 60));
       $('closeOrder2').onclick = closeModals;
       $('okClose').onclick = closeModals;
       $('payConfirm').onclick = async () => {

@@ -42,6 +42,7 @@ STATUS_REJECT = "отклонена"
 ACTIVE_STATUSES = (STATUS_NEW, STATUS_PAID, STATUS_WORK)
 DEFAULT_WORKER_SHARE = 30.0
 ADMIN_SESSION_DAYS = 7
+PAYMENT_MINUTES = 15
 
 app = Flask(__name__, static_folder=None)
 
@@ -568,12 +569,26 @@ def _apply_status(db, order, new_status, actor, note=""):
     _log_event(db, order["id"], actor, "status", old, new_status, note)
 
 
+def _parse_ts(value):
+    if not value:
+        return 0
+    try:
+        return int(datetime.fromisoformat(str(value)).timestamp())
+    except Exception:
+        return 0
+
+
 def _order_json(row):
     d = dict(row)
     d["order_id"] = d.get("public_id")
     d["worker_fee_rub"] = round(float(d.get("worker_fee_rub") or 0), 2)
     d["profit_rub"] = round(float(d.get("profit_rub") or 0), 2)
     d["base_rub"] = round(float(d.get("base_rub") or 0), 2)
+    created_ts = _parse_ts(d.get("created_at"))
+    d["created_ts"] = created_ts
+    d["payment_deadline_ts"] = created_ts + PAYMENT_MINUTES * 60 if created_ts else 0
+    d["taken_ts"] = _parse_ts(d.get("taken_at"))
+    d["completed_ts"] = _parse_ts(d.get("completed_at"))
     return d
 
 
@@ -614,7 +629,7 @@ def api_order():
             "amount": amount,
             "wallet": TON_WALLET,
         }
-        message = (f"Заказ принят. Переведите {amount} TON на кошелёк {TON_WALLET} — "
+        message = (f"Заказ принят. На оплату отведено {PAYMENT_MINUTES} минут. Переведите {amount} TON на кошелёк {TON_WALLET} — "
                    "после поступления оплаты с вами свяжутся по указанному контакту.")
     else:
         amount = int(round(price_rub))
@@ -627,7 +642,7 @@ def api_order():
             "bank": SBP_BANK,
             "recipient": SBP_RECIPIENT,
         }
-        message = (f"Заказ принят. Переведите {amount} ₽ по СБП на номер {SBP_PHONE} "
+        message = (f"Заказ принят. На оплату отведено {PAYMENT_MINUTES} минут. Переведите {amount} ₽ по СБП на номер {SBP_PHONE} "
                    f"(строго Т-Банк, получатель {SBP_RECIPIENT}) — после поступления оплаты "
                    "с вами свяжутся по указанному контакту.")
 
@@ -651,6 +666,7 @@ def api_order():
     _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен")
     db.commit()
     db.close()
+    created_ts = _parse_ts(now)
     return jsonify({
         "ok": True,
         "order_id": public_id,
@@ -659,6 +675,9 @@ def api_order():
         "currency": currency,
         "payment": payment,
         "message": message,
+        "payment_minutes": PAYMENT_MINUTES,
+        "created_ts": created_ts,
+        "payment_deadline_ts": created_ts + PAYMENT_MINUTES * 60,
     })
 
 

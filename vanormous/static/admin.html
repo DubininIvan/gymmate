@@ -77,6 +77,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .muted{color:var(--muted)}
 .small{font-size:11.5px}
 .b{font-weight:700}
+.tmr{font-size:11px;margin-top:3px;white-space:nowrap}
+.tm{color:var(--amber);font-weight:700}
+.tm-over{color:var(--red)}
+.te{color:var(--muted)}
 
 /* badges */
 .badge{display:inline-block;padding:3px 8px;border-radius:8px;font-size:11px;font-weight:700;white-space:nowrap}
@@ -254,6 +258,49 @@ function statusBadge(st){
   return '<span class="badge ' + v[0] + '">' + esc(v[1]) + '</span>';
 }
 
+function fmtElapsed(sec){
+  sec = Math.max(0, Math.floor(sec));
+  if (sec < 60) return sec + ' сек';
+  const m = Math.floor(sec / 60);
+  if (m < 60) return m + ' мин';
+  const h = Math.floor(m / 60), mm = m % 60;
+  if (h < 24) return h + ' ч' + (mm ? ' ' + mm + ' мин' : '');
+  const d = Math.floor(h / 24), hh = h % 24;
+  return d + ' д' + (hh ? ' ' + hh + ' ч' : '');
+}
+function fmtClock(sec){
+  sec = Math.max(0, Math.floor(sec));
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+function timerHtml(o){
+  if (!o || !o.created_ts) return '';
+  return '<div class="tmr" data-created="' + o.created_ts + '" data-deadline="' + (o.payment_deadline_ts || 0) +
+    '" data-status="' + esc(o.status || '') + '"></div>';
+}
+function updateTimers(root){
+  (root || document).querySelectorAll('.tmr').forEach(el => {
+    const created = Number(el.dataset.created || 0);
+    const deadline = Number(el.dataset.deadline || 0);
+    const st = el.dataset.status || '';
+    const now = Math.floor(Date.now() / 1000);
+    const elapsed = now - created;
+    let html;
+    if (st === STATUS_NEW && deadline){
+      const left = deadline - now;
+      if (left > 0){
+        html = '<span class="tm">оплата: осталось ' + fmtClock(left) + '</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
+      } else {
+        html = '<span class="tm tm-over">оплата просрочена</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
+      }
+    } else if (st === STATUS_DONE || st === STATUS_REJECT){
+      html = '<span class="te">прошло с создания: ' + fmtElapsed(elapsed) + '</span>';
+    } else {
+      html = '<span class="te">прошло ' + fmtElapsed(elapsed) + '</span>';
+    }
+    el.innerHTML = html;
+  });
+}
+
 function showLogin(){
   $('app').style.display = 'none';
   $('login').style.display = 'flex';
@@ -321,7 +368,7 @@ function renderOverview(d){
   }).join('');
   const recent = (d.recent || []).map(o =>
     '<tr>' +
-      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div></td>' +
+      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div>' + timerHtml(o) + '</td>' +
       '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
       '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
       '<td>' + esc(o.contact || '—') + '</td>' +
@@ -340,6 +387,7 @@ function renderOverview(d){
       '<div class="panel"><h3>Топ товаров</h3><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Товар</th><th class="num">Заявок</th><th class="num">Выручка</th></tr></thead><tbody>' + (top || '<tr><td colspan="4" class="muted">Пока нет данных</td></tr>') + '</tbody></table></div></div>' +
     '</div>' +
     '<div class="panel"><h3>Последние заявки</h3><div class="tbl-wrap"><table><thead><tr><th>№</th><th>Товар</th><th class="num">Цена</th><th>Клиент</th><th>Работник</th><th>Статус</th></tr></thead><tbody>' + (recent || '<tr><td colspan="6" class="muted">Заявок пока нет</td></tr>') + '</tbody></table></div></div>';
+  updateTimers($('content'));
 }
 
 /* ============ ЗАЯВКИ ============ */
@@ -418,7 +466,7 @@ function ordersTable(list){
   if (!list.length) return '<div class="empty">Заявок нет</div>';
   const rows = list.map(o =>
     '<tr>' +
-      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div></td>' +
+      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div>' + timerHtml(o) + '</td>' +
       '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
       '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
       '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div></td>' +
@@ -468,6 +516,7 @@ async function fetchOrders(){
     if (!box) return;
     box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Найдено: ' + ORDERS.length + '</div>' + ordersTable(ORDERS);
     bindOrderActions(box);
+    updateTimers(box);
   } catch(e){ const box = $('ordersBox'); if (box) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
@@ -492,7 +541,7 @@ async function fetchDone(){
     const sumFee = list.reduce((s, o) => s + Number(o.worker_fee_rub || 0), 0);
     const rows = list.map(o =>
       '<tr>' +
-        '<td>' + dt(o.completed_at) + '</td>' +
+        '<td>' + dt(o.completed_at) + timerHtml(o) + '</td>' +
         '<td><b>' + esc(o.public_id) + '</b></td>' +
         '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
         '<td>' + esc(o.contact || '—') + '</td>' +
@@ -514,6 +563,7 @@ async function fetchDone(){
         ? '<div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>№</th><th>Товар</th><th>Клиент</th><th>Работник</th><th class="num">Цена</th><th class="num">Прибыль</th><th class="num">Заработок</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         : '<div class="empty">Выполненных заявок пока нет</div>');
     bindOrderActions($('doneBox'));
+    updateTimers($('doneBox'));
   } catch(e){ $('doneBox').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
@@ -734,6 +784,7 @@ function openOrderModal(o){
     ['Комментарий клиента', o.comment || '—'],
     ['Причина отклонения', o.rejected_reason || '—'],
     ['Создан', dt(o.created_at)],
+    ['Прошло с создания', null, timerHtml(o)],
     ['Взят в работу', dt(o.taken_at)],
     ['Выполнен', dt(o.completed_at)],
     ['Обновлён', dt(o.updated_at)],
@@ -746,6 +797,7 @@ function openOrderModal(o){
   $('mClose').onclick = closeModal;
   $('modal').onclick = (e) => { if (e.target === $('modal')) closeModal(); };
   bindOrderActions($('modalActions'));
+  updateTimers($('modalBox'));
 }
 function closeModal(){ $('modal').classList.remove('show'); }
 
@@ -780,6 +832,10 @@ $('refreshBtn').onclick = () => loadTab();
     enterApp();
   } catch(e){ showLogin(); }
 })();
+
+setInterval(() => {
+  if (document.querySelector('.tmr')) updateTimers();
+}, 1000);
 
 setInterval(() => {
   const appVisible = $('app').style.display !== 'none';

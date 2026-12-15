@@ -105,6 +105,10 @@ tr:last-child td{border-bottom:none}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .muted{color:var(--muted)}
 .small{font-size:11.5px}
+.tmr{font-size:12px;margin:5px 0 0}
+.tm{color:var(--amber);font-weight:700}
+.tm-over{color:var(--red)}
+.te{color:var(--muted)}
 .chart{display:flex;align-items:flex-end;gap:6px;height:140px;padding-top:10px}
 .chart .bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
 .chart .b{width:100%;max-width:34px;background:linear-gradient(180deg,#34d399,#059669);border-radius:6px 6px 2px 2px;min-height:3px}
@@ -224,6 +228,49 @@ function statusBadge(st){
   return '<span class="badge ' + v[0] + '">' + esc(v[1]) + '</span>';
 }
 
+function fmtElapsed(sec){
+  sec = Math.max(0, Math.floor(sec));
+  if (sec < 60) return sec + ' сек';
+  const m = Math.floor(sec / 60);
+  if (m < 60) return m + ' мин';
+  const h = Math.floor(m / 60), mm = m % 60;
+  if (h < 24) return h + ' ч' + (mm ? ' ' + mm + ' мин' : '');
+  const d = Math.floor(h / 24), hh = h % 24;
+  return d + ' д' + (hh ? ' ' + hh + ' ч' : '');
+}
+function fmtClock(sec){
+  sec = Math.max(0, Math.floor(sec));
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+function timerHtml(o){
+  if (!o || !o.created_ts) return '';
+  return '<div class="tmr" data-created="' + o.created_ts + '" data-deadline="' + (o.payment_deadline_ts || 0) +
+    '" data-status="' + esc(o.status || '') + '"></div>';
+}
+function updateTimers(root){
+  (root || document).querySelectorAll('.tmr').forEach(el => {
+    const created = Number(el.dataset.created || 0);
+    const deadline = Number(el.dataset.deadline || 0);
+    const st = el.dataset.status || '';
+    const now = Math.floor(Date.now() / 1000);
+    const elapsed = now - created;
+    let html;
+    if (st === STATUS_NEW && deadline){
+      const left = deadline - now;
+      if (left > 0){
+        html = '<span class="tm">Клиент должен оплатить: осталось ' + fmtClock(left) + '</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
+      } else {
+        html = '<span class="tm tm-over">время на оплату истекло</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
+      }
+    } else if (st === STATUS_DONE || st === STATUS_REJECT){
+      html = '<span class="te">прошло с создания: ' + fmtElapsed(elapsed) + '</span>';
+    } else {
+      html = '<span class="te">прошло ' + fmtElapsed(elapsed) + '</span>';
+    }
+    el.innerHTML = html;
+  });
+}
+
 function showLogin(){
   $('app').style.display = 'none';
   $('login').style.display = 'flex';
@@ -289,6 +336,7 @@ function orderCard(o){
       '<span class="odate">' + dt(o.created_at) + '</span></div>' +
     '<div class="o-title">' + esc(o.item_name) + '</div>' +
     '<div class="o-sub">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '')) + '</div>' +
+    timerHtml(o) +
     warn +
     '<div class="o-grid">' +
       '<div class="o-cell"><div class="k">Цена клиенту</div><div class="v">' + rub(o.price_rub) + '</div><div class="muted small">' + ton(o.price_ton) + '</div></div>' +
@@ -337,7 +385,7 @@ async function fetchOrders(){
       const sumFee = list.reduce((s, o) => s + Number(o.worker_fee_rub || 0), 0);
       const rows = list.map(o =>
         '<tr>' +
-          '<td>' + dt(o.completed_at) + '</td>' +
+          '<td>' + dt(o.completed_at) + '<div class="muted small">' + (o.completed_ts && o.created_ts ? 'закрыт через ' + fmtElapsed(o.completed_ts - o.created_ts) + ' после создания' : '') + '</div></td>' +
           '<td><b>' + esc(o.public_id) + '</b></td>' +
           '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '')) + '</div></td>' +
           '<td>' + esc(o.contact || '—') + '</td>' +
@@ -357,6 +405,7 @@ async function fetchOrders(){
     }
     box.querySelectorAll('[data-wact]').forEach(b => b.onclick = () => workerAction(b));
     box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
+    updateTimers(box);
   } catch(e){ const box = $('ordersBox'); if (box) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
@@ -453,6 +502,10 @@ $('refreshBtn').onclick = () => { refreshHeader(); loadTab(); };
   refreshHeader();
   api('/api/worker/me').then(() => enterApp()).catch(() => showLogin());
 })();
+
+setInterval(() => {
+  if (document.querySelector('.tmr')) updateTimers();
+}, 1000);
 
 setInterval(() => {
   const appVisible = $('app').style.display !== 'none';
