@@ -25,6 +25,12 @@ TRADER_FEE_PCT = 5.0    # комиссия трейдера
 WITHDRAW_FEE_PCT = 1.0  # комиссия за вывод с биржи
 REFRESH_SEC = 5
 
+# Реквизиты для оплаты
+SBP_PHONE = "+7 928 842 4272"        # СБП, строго Т-Банк
+SBP_BANK = "Т-Банк"
+SBP_RECIPIENT = "Максим.М."
+TON_WALLET = "UQB1MdYPbFEvZhB5Ib2-qPgYr7mCOhhQiUv_q6_4pxJICYdh"
+
 app = Flask(__name__, static_folder=None)
 
 _state = {"ton_usd": 0.7078, "usd_rub": 83.36, "rates_ts": 0.0}
@@ -397,9 +403,42 @@ def api_order():
         price_rub = float(data.get("price_rub") or 0)
     except (TypeError, ValueError):
         base_ton = price_ton = price_usd = price_rub = 0
-    currency = (data.get("currency") or "RUB").upper()
-    method = (data.get("method") or "").strip()
+    method_raw = (data.get("method") or "").strip()
+    if "TON" in method_raw.upper():
+        method = "TON"
+        currency = "TON"
+    else:
+        method = "СБП"
+        currency = "RUB"
+    if not price_usd and price_ton:
+        price_usd = round(price_ton * rates().get("ton_usd", 0), 2)
     comment = (data.get("comment") or "").strip()[:500]
+
+    if method == "TON":
+        amount = round(price_ton, 2)
+        payment = {
+            "method": "TON",
+            "title": "TON — кошелёк",
+            "currency": "TON",
+            "amount": amount,
+            "wallet": TON_WALLET,
+        }
+        message = (f"Заказ принят. Переведите {amount} TON на кошелёк {TON_WALLET} — "
+                   "после поступления оплаты с вами свяжутся по указанному контакту.")
+    else:
+        amount = int(round(price_rub))
+        payment = {
+            "method": "СБП",
+            "title": "СБП — Т-Банк",
+            "currency": "RUB",
+            "amount": amount,
+            "phone": SBP_PHONE,
+            "bank": SBP_BANK,
+            "recipient": SBP_RECIPIENT,
+        }
+        message = (f"Заказ принят. Переведите {amount} ₽ по СБП на номер {SBP_PHONE} "
+                   f"(строго Т-Банк, получатель {SBP_RECIPIENT}) — после поступления оплаты "
+                   "с вами свяжутся по указанному контакту.")
 
     db = get_db()
     cur = db.execute(
@@ -417,7 +456,10 @@ def api_order():
         "ok": True,
         "order_id": public_id,
         "status": "ожидает оплаты",
-        "message": "Заказ принят. Оплата будет подключена на следующем этапе — мы свяжемся с вами по указанному контакту.",
+        "method": method,
+        "currency": currency,
+        "payment": payment,
+        "message": message,
     })
 
 
