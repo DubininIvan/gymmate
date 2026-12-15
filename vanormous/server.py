@@ -176,9 +176,6 @@ def decorate_lot(it):
         "image": it.get("image_url") or it.get("art_url"),
         "colors": it.get("colors") or {},
         "listing_price_ton": round(price, 2),
-        "venue": listing.get("venue"),
-        "listing_url": listing.get("url"),
-        "nft_url": it.get("nft_url"),
         "last_sale": it.get("last_sale"),
         "listed_at": listing.get("listed_at"),
         "updated_at": it.get("updated_at"),
@@ -277,7 +274,6 @@ def api_collection(slug):
             "floor_ton": round(floor, 2),
             "fees": fees(floor) if floor else None,
             "last_sale_ton": round(_f(m.get("last_sale_price")), 2),
-            "venue": flm.get("venue"),
         })
     models.sort(key=lambda x: (x["floor_ton"] or 999999, x["name"] or ""))
     return jsonify({

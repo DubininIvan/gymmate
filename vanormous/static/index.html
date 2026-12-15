@@ -333,7 +333,7 @@ function renderCatalog(){
   const slice = arr.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
 
   $('empty').style.display = arr.length ? 'none' : 'block';
-  $('empty').textContent = catalog.length ? 'Ничего не найдено' : 'Загружаю каталог с биржи…';
+  $('empty').textContent = catalog.length ? 'Ничего не найдено' : 'Загружаю каталог…';
   $('pager').style.display = arr.length > PAGE_SIZE ? 'flex' : 'none';
   $('pageInfo').textContent = 'Стр. ' + page + ' из ' + totalPages + ' · всего ' + arr.length;
 
