@@ -40,6 +40,52 @@ if DATA_DIR != BASE_DIR:
         except Exception:
             pass
 
+# Внешняя облачная база (например, бесплатный Neon / Supabase Postgres).
+# Если задана переменная окружения DATABASE_URL — работаем с ней, иначе SQLite.
+DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+USE_PG = bool(DATABASE_URL)
+
+
+class _DB:
+    """Небольшая обёртка над SQLite/Postgres с единым интерфейсом execute()."""
+
+    def __init__(self):
+        self.is_pg = USE_PG
+        if USE_PG:
+            import psycopg2
+            import psycopg2.extras
+            self._extras = psycopg2.extras
+            self._conn = psycopg2.connect(DATABASE_URL)
+        else:
+            self._conn = sqlite3.connect(DB_PATH)
+            self._conn.row_factory = sqlite3.Row
+
+    def execute(self, sql, params=()):
+        if self.is_pg:
+            cur = self._conn.cursor(cursor_factory=self._extras.RealDictCursor)
+            cur.execute(sql.replace("?", "%s"), tuple(params))
+            return cur
+        return self._conn.execute(sql, tuple(params))
+
+    def insert_id(self, sql, params=()):
+        if self.is_pg:
+            cur = self.execute(sql + " RETURNING id", params)
+            row = cur.fetchone()
+            return row["id"] if row else None
+        cur = self._conn.execute(sql, tuple(params))
+        return cur.lastrowid
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+
 ORIGIN = "https://salestracker.tg"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126 Safari/537.36")
@@ -400,16 +446,15 @@ def api_lookup():
 
 
 def get_db():
-    db = sqlite3.connect(DB_PATH)
-    db.row_factory = sqlite3.Row
-    return db
+    return _DB()
 
 
 def init_db():
     db = get_db()
-    db.execute("""
+    pk = "SERIAL PRIMARY KEY" if USE_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    db.execute(f"""
         CREATE TABLE IF NOT EXISTS orders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk},
             public_id TEXT UNIQUE,
             created_at TEXT,
             slug TEXT,
@@ -427,7 +472,11 @@ def init_db():
             status TEXT
         )
     """)
-    cols = {r[1] for r in db.execute("PRAGMA table_info(orders)").fetchall()}
+    if USE_PG:
+        cur = db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='orders'")
+        cols = {r["column_name"] for r in cur.fetchall()}
+    else:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(orders)").fetchall()}
     extra_cols = [
         ("serial", "TEXT"), ("base_ton", "REAL"), ("worker_id", "INTEGER"),
         ("base_rub", "REAL"), ("profit_rub", "REAL"), ("worker_fee_rub", "REAL"),
@@ -437,9 +486,9 @@ def init_db():
     for col, typ in extra_cols:
         if col not in cols:
             db.execute(f"ALTER TABLE orders ADD COLUMN {col} {typ}")
-    db.execute("""
+    db.execute(f"""
         CREATE TABLE IF NOT EXISTS workers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk},
             name TEXT NOT NULL,
             token TEXT UNIQUE NOT NULL,
             share_pct REAL DEFAULT 30,
@@ -447,9 +496,9 @@ def init_db():
             created_at TEXT
         )
     """)
-    db.execute("""
+    db.execute(f"""
         CREATE TABLE IF NOT EXISTS order_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk},
             order_id INTEGER,
             at TEXT,
             actor TEXT,
@@ -676,14 +725,13 @@ def api_order():
     profit_rub = round(price_rub - base_rub, 2) if price_rub else 0.0
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
-    cur = db.execute(
+    oid = db.insert_id(
         "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (now, slug, name, model, serial, base_ton,
          price_ton, price_usd, price_rub, currency, contact, method, comment, STATUS_NEW,
          worker_id, base_rub, profit_rub, 0.0, now),
     )
-    oid = cur.lastrowid
     public_id = f"VN-{1000 + oid}"
     db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
     _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен")
@@ -964,9 +1012,8 @@ def api_admin_worker_create():
     share = max(0.0, min(100.0, share))
     token = "VN-" + secrets.token_hex(4).upper()
     db = get_db()
-    cur = db.execute("INSERT INTO workers (name, token, share_pct, active, created_at) VALUES (?,?,?,?,?)",
-                     (name, token, share, 1, datetime.now().isoformat(timespec="seconds")))
-    wid = cur.lastrowid
+    wid = db.insert_id("INSERT INTO workers (name, token, share_pct, active, created_at) VALUES (?,?,?,?,?)",
+                       (name, token, share, 1, datetime.now().isoformat(timespec="seconds")))
     db.commit()
     w = db.execute("SELECT * FROM workers WHERE id=?", (wid,)).fetchone()
     db.close()
