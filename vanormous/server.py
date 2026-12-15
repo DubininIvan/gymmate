@@ -363,7 +363,7 @@ def api_catalog():
         "rates": rates(),
         "fees_cfg": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT},
         "refresh_sec": REFRESH_SEC,
-        "updated_text": datetime.now().strftime("%H:%M:%S"),
+        "updated_text": _msk_now().strftime("%H:%M:%S"),
     })
 
 
@@ -410,7 +410,7 @@ def api_collection(slug):
         "highest_ton": round(_f(info.get("highest")), 2),
         "models": models,
         "rates": rates(),
-        "updated_text": datetime.now().strftime("%H:%M:%S"),
+        "updated_text": _msk_now().strftime("%H:%M:%S"),
     })
 
 
@@ -448,7 +448,7 @@ def api_lots(slug):
         "items": items,
         "next_cursor": j.get("next_cursor"),
         "rates": rates(),
-        "updated_text": datetime.now().strftime("%H:%M:%S"),
+        "updated_text": _msk_now().strftime("%H:%M:%S"),
     })
 
 
