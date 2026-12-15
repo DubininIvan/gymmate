@@ -188,6 +188,13 @@ const fmt = (n, d) => (n === null || n === undefined || isNaN(n)) ? '—' : Numb
 const rub = n => fmt(n, 0) + ' ₽';
 const ton = n => fmt(n, 2) + ' TON';
 const dt = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
+function mdt(ts){
+  if (!ts) return '—';
+  const d = new Date((Number(ts) + 3 * 3600) * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getUTCDate()) + '.' + p(d.getUTCMonth() + 1) + '.' + d.getUTCFullYear() + ' ' +
+    p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ' МСК';
+}
 const dayLabel = s => { if (!s) return ''; const p = String(s).split('-'); return p.length === 3 ? p[2] + '.' + p[1] : s; };
 
 const STATUS_NEW = 'ожидает оплаты', STATUS_PAID = 'оплата подтверждена', STATUS_WORK = 'в работе',
@@ -290,7 +297,7 @@ function updateTimers(root){
       if (left > 0){
         html = '<span class="tm">оплата: осталось ' + fmtClock(left) + '</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
       } else {
-        html = '<span class="tm tm-over">оплата просрочена</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
+        html = '<span class="tm tm-over">просрочка времени</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
       }
     } else if (st === STATUS_DONE || st === STATUS_REJECT){
       html = '<span class="te">прошло с создания: ' + fmtElapsed(elapsed) + '</span>';
@@ -368,7 +375,7 @@ function renderOverview(d){
   }).join('');
   const recent = (d.recent || []).map(o =>
     '<tr>' +
-      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div>' + timerHtml(o) + '</td>' +
+      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
       '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
       '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
       '<td>' + esc(o.contact || '—') + '</td>' +
@@ -466,7 +473,7 @@ function ordersTable(list){
   if (!list.length) return '<div class="empty">Заявок нет</div>';
   const rows = list.map(o =>
     '<tr>' +
-      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div>' + timerHtml(o) + '</td>' +
+      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
       '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
       '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
       '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div></td>' +
@@ -541,7 +548,7 @@ async function fetchDone(){
     const sumFee = list.reduce((s, o) => s + Number(o.worker_fee_rub || 0), 0);
     const rows = list.map(o =>
       '<tr>' +
-        '<td>' + dt(o.completed_at) + timerHtml(o) + '</td>' +
+        '<td>' + mdt(o.completed_ts) + timerHtml(o) + '</td>' +
         '<td><b>' + esc(o.public_id) + '</b></td>' +
         '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
         '<td>' + esc(o.contact || '—') + '</td>' +
@@ -586,6 +593,14 @@ async function loadWorkers(){
         '<a class="btn btn-sm btn-ghost" href="/token/' + encodeURIComponent(w.token) + '" target="_blank" style="text-decoration:none">Открыть кабинет ↗</a>' +
         '<button class="btn btn-sm btn-ghost" data-regen="' + w.id + '">Новый токен</button>' +
       '</div>' +
+      '<div class="w-token">' +
+        '<span class="muted small">Telegram:</span>' +
+        (w.telegram_chat_id
+          ? '<span class="badge st-done">подключён</span><span class="muted small">chat_id ' + esc(w.telegram_chat_id) + '</span>'
+          : '<span class="muted small">не подключён — работник отправляет боту /start ' + esc(w.token) + '</span>') +
+        '<input type="text" placeholder="chat_id вручную" value="' + esc(w.telegram_chat_id || '') + '" data-tg-input="' + w.id + '" style="width:150px;padding:5px 8px;font-size:12px">' +
+        '<button class="btn btn-sm btn-ghost" data-save-tg="' + w.id + '">Сохранить</button>' +
+      '</div>' +
       '<div class="w-stats">' +
         '<div class="w-stat"><div class="l">Всего заявок</div><div class="v">' + w.orders_total + '</div></div>' +
         '<div class="w-stat"><div class="l">В работе</div><div class="v">' + w.active_count + '</div></div>' +
@@ -598,7 +613,7 @@ async function loadWorkers(){
         '<input type="number" min="0" max="100" step="1" value="' + fmt(w.share_pct, 1) + '" data-share-input="' + w.id + '">' +
         '<span class="muted small">%</span>' +
         '<button class="btn btn-sm btn-ghost" data-save-share="' + w.id + '">Сохранить</button>' +
-        '<span class="muted small">создан ' + dt(w.created_at) + '</span>' +
+        '<span class="muted small">создан ' + (w.created_ts ? mdt(w.created_ts) : dt(w.created_at)) + '</span>' +
       '</div>' +
     '</div>'
   ).join('');
@@ -646,6 +661,14 @@ async function loadWorkers(){
     try {
       await api('/api/admin/workers/update', { method: 'POST', body: JSON.stringify({ id: +wid, share_pct: inp.value }) });
       toast('Доля сохранена'); loadWorkers();
+    } catch(e){ toast(e.message); }
+  });
+  c.querySelectorAll('[data-save-tg]').forEach(b => b.onclick = async () => {
+    const wid = b.dataset.saveTg;
+    const inp = c.querySelector('[data-tg-input="' + wid + '"]');
+    try {
+      await api('/api/admin/workers/update', { method: 'POST', body: JSON.stringify({ id: +wid, telegram_chat_id: inp.value }) });
+      toast('Telegram сохранён'); loadWorkers();
     } catch(e){ toast(e.message); }
   });
 }
@@ -705,6 +728,7 @@ async function loadSettings(){
   try {
     const s = await api('/api/admin/settings');
     const req = s.requisites;
+    const n = s.notify || {};
     $('content').innerHTML =
       '<h2>Настройки</h2><div class="sub">Реквизиты оплаты, комиссии, доля работников и пароль администратора</div>' +
       '<div class="grid2">' +
@@ -738,6 +762,17 @@ async function loadSettings(){
           '<label>Новый пароль<input id="pwNew" type="password" autocomplete="new-password"></label>' +
           '<button class="btn btn-sm" id="pwSave" style="align-self:flex-start">Сменить пароль</button>' +
         '</div>') +
+      '</div>' +
+      '<div class="panel"><h3>Уведомления</h3>' +
+        '<div class="kv">' +
+          '<div class="k">E-mail о заказах</div><div class="v">' +
+            (n.email_configured ? ('включён → ' + esc(n.email_to)) : 'не настроен') + '</div>' +
+          '<div class="k">Telegram-бот</div><div class="v">' +
+            (n.telegram_configured
+              ? ('бот подключён' + (n.telegram_admin_linked ? ' · админ привязан' : ' · админ ещё не привязан (отправьте боту /start admin)'))
+              : 'не настроен') + '</div>' +
+        '</div>' +
+        '<div class="muted small">Почта: на бесплатном Render SMTP-порты закрыты, поэтому используйте Resend — переменные RESEND_API_KEY, ORDER_EMAIL_TO (почта, на которую зарегистрирован Resend), EMAIL_FROM=onboarding@resend.dev; для платного Render/локально работает SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ORDER_EMAIL_TO. Telegram: переменная TELEGRAM_BOT_TOKEN; после запуска админ отправляет боту «/start admin», работник — «/start <его токен>».</div>' +
       '</div>' +
       '<div class="panel"><h3>Страницы</h3>' +
         '<div class="kv">' +
@@ -783,11 +818,11 @@ function openOrderModal(o){
     ['Работник', o.worker_name || '— не назначен —'],
     ['Комментарий клиента', o.comment || '—'],
     ['Причина отклонения', o.rejected_reason || '—'],
-    ['Создан', dt(o.created_at)],
+    ['Создан (МСК)', mdt(o.created_ts)],
     ['Прошло с создания', null, timerHtml(o)],
-    ['Взят в работу', dt(o.taken_at)],
-    ['Выполнен', dt(o.completed_at)],
-    ['Обновлён', dt(o.updated_at)],
+    ['Взят в работу', mdt(o.taken_ts)],
+    ['Выполнен', mdt(o.completed_ts)],
+    ['Обновлён', mdt(o.updated_ts)],
   ];
   const html = rows.map(r => '<div class="k">' + esc(r[0]) + '</div><div class="v">' + (r[2] !== undefined ? r[2] : esc(r[1] == null ? '—' : r[1])) + '</div>').join('');
   $('modalBox').innerHTML = '<button class="close" id="mClose">×</button><h2 style="padding-right:30px">Заявка ' + esc(o.public_id) + '</h2>' +

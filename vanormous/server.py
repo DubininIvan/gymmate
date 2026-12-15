@@ -4,13 +4,15 @@ import os
 import re
 import secrets
 import shutil
+import smtplib
 import sqlite3
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -112,6 +114,27 @@ ACTIVE_STATUSES = (STATUS_NEW, STATUS_PAID, STATUS_WORK)
 DEFAULT_WORKER_SHARE = 30.0
 ADMIN_SESSION_DAYS = 7
 PAYMENT_MINUTES = 15
+MSK = timezone(timedelta(hours=3))
+
+
+def _env_int(name, default):
+    try:
+        return int(os.environ.get(name) or default)
+    except (TypeError, ValueError):
+        return default
+
+
+# Уведомления (настраиваются переменными окружения на Render)
+SMTP_HOST = (os.environ.get("SMTP_HOST") or "").strip()
+SMTP_PORT = _env_int("SMTP_PORT", 465)
+SMTP_USER = (os.environ.get("SMTP_USER") or "").strip()
+SMTP_PASS = os.environ.get("SMTP_PASS") or ""
+SMTP_FROM = (os.environ.get("SMTP_FROM") or SMTP_USER).strip()
+RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
+EMAIL_FROM = (os.environ.get("EMAIL_FROM") or SMTP_FROM or "onboarding@resend.dev").strip()
+ORDER_EMAIL_TO = (os.environ.get("ORDER_EMAIL_TO") or SMTP_USER).strip()
+TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+TELEGRAM_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 
 app = Flask(__name__, static_folder=None)
 
@@ -493,9 +516,17 @@ def init_db():
             token TEXT UNIQUE NOT NULL,
             share_pct REAL DEFAULT 30,
             active INTEGER DEFAULT 1,
-            created_at TEXT
+            created_at TEXT,
+            telegram_chat_id TEXT
         )
     """)
+    if USE_PG:
+        cur = db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='workers'")
+        wcols = {r["column_name"] for r in cur.fetchall()}
+    else:
+        wcols = {r[1] for r in db.execute("PRAGMA table_info(workers)").fetchall()}
+    if "telegram_chat_id" not in wcols:
+        db.execute("ALTER TABLE workers ADD COLUMN telegram_chat_id TEXT")
     db.execute(f"""
         CREATE TABLE IF NOT EXISTS order_events (
             id {pk},
@@ -650,6 +681,24 @@ def _parse_ts(value):
         return 0
 
 
+def _msk_now():
+    return datetime.now(timezone.utc) + timedelta(hours=3)
+
+
+def _msk_date(value):
+    ts = _parse_ts(value)
+    if not ts:
+        return ""
+    return (datetime.fromtimestamp(ts, timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%d")
+
+
+def _fmt_msk(value):
+    ts = _parse_ts(value)
+    if not ts:
+        return "—"
+    return (datetime.fromtimestamp(ts, timezone.utc) + timedelta(hours=3)).strftime("%d.%m.%Y %H:%M МСК")
+
+
 def _order_json(row):
     d = dict(row)
     d["order_id"] = d.get("public_id")
@@ -661,7 +710,147 @@ def _order_json(row):
     d["payment_deadline_ts"] = created_ts + PAYMENT_MINUTES * 60 if created_ts else 0
     d["taken_ts"] = _parse_ts(d.get("taken_at"))
     d["completed_ts"] = _parse_ts(d.get("completed_at"))
+    d["updated_ts"] = _parse_ts(d.get("updated_at"))
     return d
+
+
+# ================== УВЕДОМЛЕНИЯ (E-MAIL + TELEGRAM) ==================
+
+def _smtp_configured():
+    return bool(SMTP_HOST and SMTP_USER and SMTP_PASS and ORDER_EMAIL_TO)
+
+
+def _email_configured():
+    return bool(ORDER_EMAIL_TO and (RESEND_API_KEY or _smtp_configured()))
+
+
+def _email_provider():
+    if RESEND_API_KEY and ORDER_EMAIL_TO:
+        return "resend"
+    if _smtp_configured():
+        return "smtp"
+    return ""
+
+
+def _telegram_admin_chat():
+    return TELEGRAM_ADMIN_CHAT_ID or (get_setting("telegram_admin_chat_id", "") or "")
+
+
+def _send_email_sync(subject, body):
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = SMTP_FROM
+        msg["To"] = ORDER_EMAIL_TO
+        msg.set_content(body)
+        if SMTP_PORT == 465:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=25) as s:
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=25) as s:
+                s.starttls()
+                s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(msg)
+    except Exception as exc:
+        print("email notification error:", exc)
+
+
+def _send_resend_sync(subject, body):
+    try:
+        payload = json.dumps({
+            "from": EMAIL_FROM,
+            "to": [ORDER_EMAIL_TO],
+            "subject": subject,
+            "text": body,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails", data=payload,
+            headers={"Authorization": "Bearer " + RESEND_API_KEY,
+                     "Content-Type": "application/json", "User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            r.read()
+    except Exception as exc:
+        print("resend email error:", exc)
+
+
+def _send_email_async(subject, body):
+    if not _email_configured():
+        return
+    target = _send_resend_sync if RESEND_API_KEY else _send_email_sync
+    threading.Thread(target=target, args=(subject, body), daemon=True).start()
+
+
+def _telegram_send_sync(chat_id, text):
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
+        return
+    try:
+        payload = json.dumps({"chat_id": str(chat_id), "text": text[:4000], "disable_web_page_preview": True}).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage",
+            data=payload, headers={"Content-Type": "application/json", "User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            r.read()
+    except Exception as exc:
+        print("telegram notification error:", exc)
+
+
+def _telegram_async(chat_id, text):
+    if not TELEGRAM_BOT_TOKEN or not chat_id:
+        return
+    threading.Thread(target=_telegram_send_sync, args=(str(chat_id), text), daemon=True).start()
+
+
+def _order_notify_text(o):
+    lines = [
+        "Заказ " + str(o.get("public_id") or ""),
+        "Товар: " + str(o.get("item_name") or "—") + ((" · " + str(o.get("model"))) if o.get("model") else "") +
+        ((" · №" + str(o.get("serial"))) if o.get("serial") else ""),
+        "Цена: " + str(o.get("price_rub") or 0) + " ₽ / " + str(o.get("price_ton") or 0) + " TON",
+        "Оплата: " + str(o.get("method") or "—") + " (" + str(o.get("currency") or "") + ")",
+        "Клиент: " + str(o.get("contact") or "—"),
+    ]
+    if o.get("comment"):
+        lines.append("Комментарий: " + str(o.get("comment")))
+    lines.append("Создан: " + _fmt_msk(o.get("created_at")))
+    return "\n".join(lines)
+
+
+def _notify_new_order(o, worker_chat_id=None):
+    text = _order_notify_text(o)
+    _send_email_async("Новый заказ " + str(o.get("public_id") or "") + " — Vanormous", text)
+    admin_chat = _telegram_admin_chat()
+    _telegram_async(admin_chat, "Новый заказ\n\n" + text)
+    if worker_chat_id:
+        _telegram_async(worker_chat_id, "Вам новый заказ\n\n" + text)
+
+
+def _notify_payment_confirmed(o, worker_chat_id=None):
+    text = _order_notify_text(o) + "\n\nСтатус: клиент подтвердил оплату."
+    _telegram_async(_telegram_admin_chat(), "Оплата подтверждена клиентом\n\n" + text)
+    if worker_chat_id:
+        _telegram_async(worker_chat_id, "Клиент подтвердил оплату\n\n" + text)
+
+
+def _notify_worker_status(o, action, worker_name, note=""):
+    verb = {"complete": "выполнен", "reject": "отклонён", "accept": "взят в работу"}.get(action, action)
+    text = "Заказ " + str(o.get("public_id") or "") + " " + verb + " работником «" + str(worker_name) + "»."
+    if note:
+        text += "\nПримечание: " + note
+    text += "\n" + _order_notify_text(o)
+    _telegram_async(_telegram_admin_chat(), text)
+
+
+def _worker_chat_id(db, worker_id):
+    if not worker_id:
+        return None
+    w = db.execute("SELECT telegram_chat_id FROM workers WHERE id=?", (worker_id,)).fetchone()
+    if not w:
+        return None
+    try:
+        return w["telegram_chat_id"]
+    except Exception:
+        return w.telegram_chat_id if hasattr(w, "telegram_chat_id") else None
 
 
 @app.post("/api/order")
@@ -736,7 +925,13 @@ def api_order():
     db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
     _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен")
     db.commit()
+    worker_chat = _worker_chat_id(db, worker_id)
     db.close()
+    _notify_new_order({
+        "public_id": public_id, "item_name": name, "model": model, "serial": serial,
+        "price_rub": price_rub, "price_ton": price_ton, "method": method, "currency": currency,
+        "contact": contact, "comment": comment, "created_at": now,
+    }, worker_chat)
     created_ts = _parse_ts(now)
     return jsonify({
         "ok": True,
@@ -763,10 +958,20 @@ def api_order_confirm():
     if not row:
         db.close()
         return jsonify({"ok": False, "error": "Заказ не найден"}), 404
+    changed = False
     if row["status"] not in (STATUS_PAID, STATUS_WORK, STATUS_DONE):
         _apply_status(db, row, STATUS_PAID, "Клиент", "Клиент нажал «Подтвердить оплату»")
+        changed = True
     db.commit()
+    worker_chat = _worker_chat_id(db, row["worker_id"])
     db.close()
+    if changed:
+        _notify_payment_confirmed({
+            "public_id": row["public_id"], "item_name": row["item_name"], "model": row["model"],
+            "serial": row["serial"], "price_rub": row["price_rub"], "price_ton": row["price_ton"],
+            "method": row["method"], "currency": row["currency"], "contact": row["contact"],
+            "comment": row["comment"], "created_at": row["created_at"],
+        }, worker_chat)
     return jsonify({
         "ok": True,
         "order_id": order_id,
@@ -846,10 +1051,10 @@ def api_admin_overview():
             active_assigned += 1
     days = {}
     for i in range(13, -1, -1):
-        d = (datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d")
+        d = (_msk_now() - timedelta(days=i)).strftime("%Y-%m-%d")
         days[d] = {"date": d, "orders": 0, "done": 0, "revenue": 0.0, "profit": 0.0}
     for o in orders:
-        day = (o["created_at"] or "")[:10]
+        day = _msk_date(o["created_at"])
         if day in days:
             days[day]["orders"] += 1
             if o["status"] == STATUS_DONE:
@@ -987,6 +1192,8 @@ def api_admin_workers():
         out.append({
             "id": w["id"], "name": w["name"], "token": w["token"], "share_pct": w["share_pct"],
             "active": bool(w["active"]), "created_at": w["created_at"],
+            "created_ts": _parse_ts(w["created_at"]),
+            "telegram_chat_id": (w["telegram_chat_id"] if "telegram_chat_id" in w.keys() else "") or "",
             "orders_total": len(rows), "active_count": active, "done_count": len(done),
             "revenue_done": round(sum(float(r["price_rub"] or 0) for r in done), 2),
             "earned": round(sum(float(r["worker_fee_rub"] or 0) for r in done), 2),
@@ -1048,13 +1255,17 @@ def api_admin_worker_update():
     token = w["token"]
     if data.get("regenerate_token"):
         token = "VN-" + secrets.token_hex(4).upper()
-    db.execute("UPDATE workers SET name=?, share_pct=?, active=?, token=? WHERE id=?",
-               (name, share, active, token, w["id"]))
+    tg_chat = (w["telegram_chat_id"] if "telegram_chat_id" in w.keys() else "") or ""
+    if "telegram_chat_id" in data:
+        tg_chat = str(data.get("telegram_chat_id") or "").strip()
+    db.execute("UPDATE workers SET name=?, share_pct=?, active=?, token=?, telegram_chat_id=? WHERE id=?",
+               (name, share, active, token, tg_chat, w["id"]))
     db.commit()
     nw = db.execute("SELECT * FROM workers WHERE id=?", (w["id"],)).fetchone()
     db.close()
     return jsonify({"ok": True, "worker": {"id": nw["id"], "name": nw["name"], "token": nw["token"],
-                                           "share_pct": nw["share_pct"], "active": bool(nw["active"])}})
+                                           "share_pct": nw["share_pct"], "active": bool(nw["active"]),
+                                           "telegram_chat_id": (nw["telegram_chat_id"] if "telegram_chat_id" in nw.keys() else "") or ""}})
 
 
 @app.get("/api/admin/finance")
@@ -1082,8 +1293,8 @@ def api_admin_finance():
         })
     days = []
     for i in range(13, -1, -1):
-        d = (datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d")
-        dd = [o for o in done if (o["completed_at"] or "")[:10] == d]
+        d = (_msk_now() - timedelta(days=i)).strftime("%Y-%m-%d")
+        dd = [o for o in done if _msk_date(o["completed_at"]) == d]
         days.append({
             "date": d, "done": len(dd),
             "revenue": round(sum(float(o["price_rub"] or 0) for o in dd), 2),
@@ -1108,6 +1319,14 @@ def api_admin_settings_get():
         "requisites": {"sbp_phone": SBP_PHONE, "sbp_bank": SBP_BANK,
                        "sbp_recipient": SBP_RECIPIENT, "ton_wallet": TON_WALLET},
         "admin_password_env": bool(os.environ.get("ADMIN_PASSWORD")),
+        "notify": {
+            "email_configured": _email_configured(),
+            "email_provider": _email_provider(),
+            "email_to": ORDER_EMAIL_TO if _email_configured() else "",
+            "email_from": EMAIL_FROM if _email_configured() else "",
+            "telegram_configured": bool(TELEGRAM_BOT_TOKEN),
+            "telegram_admin_linked": bool(_telegram_admin_chat()),
+        },
     })
 
 
@@ -1161,7 +1380,7 @@ def api_worker_me():
     db.close()
     done = [o for o in rows if o["status"] == STATUS_DONE]
     active = [o for o in rows if o["status"] in ACTIVE_STATUSES]
-    now = datetime.now()
+    now = _msk_now()
     month = now.strftime("%Y-%m")
     today = now.strftime("%Y-%m-%d")
     earned = sum(float(o["worker_fee_rub"] or 0) for o in done)
@@ -1169,12 +1388,12 @@ def api_worker_me():
         "ok": True, "worker": _worker_public(w),
         "stats": {
             "active_count": len(active), "done_count": len(done),
-            "done_month": sum(1 for o in done if (o["completed_at"] or "")[:7] == month),
+            "done_month": sum(1 for o in done if _msk_date(o["completed_at"])[:7] == month),
             "earned_total": round(earned, 2),
             "earned_month": round(sum(float(o["worker_fee_rub"] or 0) for o in done
-                                      if (o["completed_at"] or "")[:7] == month), 2),
+                                      if _msk_date(o["completed_at"])[:7] == month), 2),
             "earned_today": round(sum(float(o["worker_fee_rub"] or 0) for o in done
-                                      if (o["completed_at"] or "")[:10] == today), 2),
+                                      if _msk_date(o["completed_at"]) == today), 2),
             "avg_fee": round(earned / len(done), 2) if done else 0,
         },
     })
@@ -1250,6 +1469,15 @@ def api_worker_order_update():
     db.commit()
     row = db.execute("SELECT * FROM orders WHERE id=?", (order["id"],)).fetchone()
     db.close()
+    try:
+        _notify_worker_status({
+            "public_id": row["public_id"], "item_name": row["item_name"], "model": row["model"],
+            "serial": row["serial"], "price_rub": row["price_rub"], "price_ton": row["price_ton"],
+            "method": row["method"], "currency": row["currency"], "contact": row["contact"],
+            "comment": row["comment"], "created_at": row["created_at"],
+        }, action, w["name"], note)
+    except Exception:
+        pass
     return jsonify({"ok": True, "order": _order_json(row)})
 
 
@@ -1263,13 +1491,14 @@ def api_worker_stats():
     rows = db.execute("SELECT * FROM orders WHERE worker_id=? AND status=? ORDER BY completed_at DESC",
                       (w["id"], STATUS_DONE)).fetchall()
     db.close()
-    now = datetime.now()
+    now = _msk_now()
     month = now.strftime("%Y-%m")
+    today = now.strftime("%Y-%m-%d")
     earned_total = sum(float(o["worker_fee_rub"] or 0) for o in rows)
     days = []
     for i in range(13, -1, -1):
         d = (now - timedelta(days=i)).strftime("%Y-%m-%d")
-        dd = [o for o in rows if (o["completed_at"] or "")[:10] == d]
+        dd = [o for o in rows if _msk_date(o["completed_at"]) == d]
         days.append({
             "date": d, "done": len(dd),
             "earned": round(sum(float(o["worker_fee_rub"] or 0) for o in dd), 2),
@@ -1280,16 +1509,37 @@ def api_worker_stats():
         "totals": {
             "earned_total": round(earned_total, 2),
             "earned_month": round(sum(float(o["worker_fee_rub"] or 0) for o in rows
-                                      if (o["completed_at"] or "")[:7] == month), 2),
+                                      if _msk_date(o["completed_at"])[:7] == month), 2),
             "earned_today": round(sum(float(o["worker_fee_rub"] or 0) for o in rows
-                                      if (o["completed_at"] or "")[:10] == now.strftime("%Y-%m-%d")), 2),
+                                      if _msk_date(o["completed_at"]) == today), 2),
             "done_count": len(rows),
-            "done_month": sum(1 for o in rows if (o["completed_at"] or "")[:7] == month),
+            "done_month": sum(1 for o in rows if _msk_date(o["completed_at"])[:7] == month),
             "avg_fee": round(earned_total / len(rows), 2) if rows else 0,
             "revenue_total": round(sum(float(o["price_rub"] or 0) for o in rows), 2),
         },
         "daily": days,
     })
+
+
+@app.get("/api/health")
+def api_health():
+    db_ok = True
+    db_state = "ok"
+    try:
+        db = get_db()
+        db.execute("SELECT 1").fetchone()
+        db.close()
+    except Exception as exc:
+        db_ok = False
+        db_state = str(exc)[:120]
+    payload = {
+        "ok": db_ok,
+        "status": "ok" if db_ok else "error",
+        "db": "postgres" if USE_PG else "sqlite",
+        "db_state": db_state,
+        "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
+    }
+    return jsonify(payload), (200 if db_ok else 503)
 
 
 @app.route("/<path:any_path>")
@@ -1305,8 +1555,52 @@ def _rates_loop():
         time.sleep(60)
 
 
+_bot_state = {"offset": 0}
+
+
+def _telegram_poll_loop():
+    while True:
+        try:
+            url = ("https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN +
+                   "/getUpdates?timeout=25&offset=" + str(_bot_state["offset"]))
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                j = json.loads(r.read().decode("utf-8", "replace"))
+            for upd in j.get("result") or []:
+                _bot_state["offset"] = int(upd.get("update_id") or 0) + 1
+                msg = upd.get("message") or {}
+                chat = (msg.get("chat") or {}).get("id")
+                text = (msg.get("text") or "").strip()
+                if not chat or not text:
+                    continue
+                if text.startswith("/start"):
+                    payload = text[len("/start"):].strip()
+                    if payload.lower() in ("admin", "админ"):
+                        set_setting("telegram_admin_chat_id", str(chat))
+                        _telegram_send_sync(chat, "Готово! Вы подключены как администратор — сюда будут приходить все новые заказы.")
+                    elif payload:
+                        db = get_db()
+                        w = db.execute("SELECT * FROM workers WHERE token=?", (payload,)).fetchone()
+                        if w:
+                            db.execute("UPDATE workers SET telegram_chat_id=? WHERE id=?", (str(chat), w["id"]))
+                            db.commit()
+                            db.close()
+                            _telegram_send_sync(chat, "Готово! Вы подключены как работник «" + str(w["name"]) + "» — уведомления о ваших заказах будут приходить сюда.")
+                        else:
+                            db.close()
+                            _telegram_send_sync(chat, "Токен не найден. Проверьте токен в кабинете работника.")
+                    else:
+                        _telegram_send_sync(chat, "Отправьте: /start <ваш токен> (работник) или /start admin (администратор).")
+                elif text.startswith("/chatid"):
+                    _telegram_send_sync(chat, "Ваш chat_id: " + str(chat))
+        except Exception:
+            time.sleep(3)
+
+
 init_db()
 threading.Thread(target=_rates_loop, daemon=True).start()
+if TELEGRAM_BOT_TOKEN:
+    threading.Thread(target=_telegram_poll_loop, daemon=True).start()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5080))

@@ -161,6 +161,13 @@ const fmt = (n, d) => (n === null || n === undefined || isNaN(n)) ? '—' : Numb
 const rub = n => fmt(n, 0) + ' ₽';
 const ton = n => fmt(n, 2) + ' TON';
 const dt = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
+function mdt(ts){
+  if (!ts) return '—';
+  const d = new Date((Number(ts) + 3 * 3600) * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getUTCDate()) + '.' + p(d.getUTCMonth() + 1) + '.' + d.getUTCFullYear() + ' ' +
+    p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ' МСК';
+}
 const dayLabel = s => { if (!s) return ''; const p = String(s).split('-'); return p.length === 3 ? p[2] + '.' + p[1] : s; };
 
 const STATUS_NEW = 'ожидает оплаты', STATUS_PAID = 'оплата подтверждена', STATUS_WORK = 'в работе',
@@ -260,7 +267,7 @@ function updateTimers(root){
       if (left > 0){
         html = '<span class="tm">Клиент должен оплатить: осталось ' + fmtClock(left) + '</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
       } else {
-        html = '<span class="tm tm-over">время на оплату истекло</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
+        html = '<span class="tm tm-over">просрочка времени</span><span class="te"> · прошло ' + fmtElapsed(elapsed) + '</span>';
       }
     } else if (st === STATUS_DONE || st === STATUS_REJECT){
       html = '<span class="te">прошло с создания: ' + fmtElapsed(elapsed) + '</span>';
@@ -333,7 +340,7 @@ function orderCard(o){
   const fee = Number(o.worker_fee_rub || 0);
   return '<div class="order">' +
     '<div class="order-top"><span class="oid">' + esc(o.public_id) + '</span>' + statusBadge(o.status) +
-      '<span class="odate">' + dt(o.created_at) + '</span></div>' +
+      '<span class="odate">' + mdt(o.created_ts) + '</span></div>' +
     '<div class="o-title">' + esc(o.item_name) + '</div>' +
     '<div class="o-sub">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '')) + '</div>' +
     timerHtml(o) +
@@ -346,7 +353,7 @@ function orderCard(o){
     '</div>' +
     (o.comment ? '<div class="o-note">Комментарий: ' + esc(o.comment) + '</div>' : '') +
     (o.rejected_reason ? '<div class="o-note">Причина отклонения: ' + esc(o.rejected_reason) + '</div>' : '') +
-    (o.taken_at ? '<div class="o-note">Взята в работу: ' + dt(o.taken_at) + (o.completed_at ? ' · выполнена: ' + dt(o.completed_at) : '') + '</div>' : '') +
+    (o.taken_ts ? '<div class="o-note">Взята в работу: ' + mdt(o.taken_ts) + (o.completed_ts ? ' · выполнена: ' + mdt(o.completed_ts) : '') + '</div>' : '') +
     (actions ? '<div class="o-actions">' + actions + '</div>' : '') +
   '</div>';
 }
@@ -385,7 +392,7 @@ async function fetchOrders(){
       const sumFee = list.reduce((s, o) => s + Number(o.worker_fee_rub || 0), 0);
       const rows = list.map(o =>
         '<tr>' +
-          '<td>' + dt(o.completed_at) + '<div class="muted small">' + (o.completed_ts && o.created_ts ? 'закрыт через ' + fmtElapsed(o.completed_ts - o.created_ts) + ' после создания' : '') + '</div></td>' +
+          '<td>' + mdt(o.completed_ts) + '<div class="muted small">' + (o.completed_ts && o.created_ts ? 'закрыт через ' + fmtElapsed(o.completed_ts - o.created_ts) + ' после создания' : '') + '</div></td>' +
           '<td><b>' + esc(o.public_id) + '</b></td>' +
           '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '')) + '</div></td>' +
           '<td>' + esc(o.contact || '—') + '</td>' +
