@@ -3,6 +3,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -15,7 +16,29 @@ from flask import Flask, jsonify, request, send_from_directory
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
-DB_PATH = os.path.join(BASE_DIR, "orders.db")
+
+
+def _resolve_data_dir():
+    env_dir = (os.environ.get("DATA_DIR") or "").strip()
+    candidates = [env_dir] if env_dir else ["/var/data", os.path.join(BASE_DIR, "data")]
+    for path in candidates:
+        try:
+            if os.path.isdir(path) and os.access(path, os.W_OK):
+                return path
+        except Exception:
+            pass
+    return BASE_DIR
+
+
+DATA_DIR = _resolve_data_dir()
+DB_PATH = os.path.join(DATA_DIR, "orders.db")
+if DATA_DIR != BASE_DIR:
+    _old_db = os.path.join(BASE_DIR, "orders.db")
+    if not os.path.exists(DB_PATH) and os.path.exists(_old_db):
+        try:
+            shutil.copy2(_old_db, DB_PATH)
+        except Exception:
+            pass
 
 ORIGIN = "https://salestracker.tg"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
