@@ -20,13 +20,15 @@ header{position:sticky;top:0;z-index:30;background:rgba(11,13,26,.94);
   backdrop-filter:blur(14px);border-bottom:1px solid var(--line);
   padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
 .hrow{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1200px;margin:0 auto}
-.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.3px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.3px;cursor:pointer}
 .logo .ic{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;
   background:linear-gradient(135deg,#8b5cf6,#c084fc);box-shadow:0 0 18px rgba(139,92,246,.55);font-size:17px}
 .logo small{display:block;font-size:10px;color:var(--muted);font-weight:500;letter-spacing:.4px}
 .rates{font-size:12px;color:var(--muted);text-align:right;line-height:1.4}
 .rates b{color:var(--text);font-weight:600}
 main{max-width:1200px;margin:0 auto;padding:16px 16px 10px}
+.view{display:none}
+.view.active{display:block}
 .hero{background:linear-gradient(135deg,rgba(139,92,246,.18),rgba(56,189,248,.06));
   border:1px solid rgba(139,92,246,.35);border-radius:16px;padding:14px 16px;margin-bottom:14px;
   display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -55,25 +57,74 @@ button:disabled{opacity:.55;cursor:default}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;
   cursor:pointer;transition:border-color .15s,transform .12s;position:relative;overflow:hidden}
 .card:hover{border-color:var(--accent);transform:translateY(-2px)}
-.card .thumb{height:120px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+.card .thumb{height:130px;border-radius:12px;display:flex;align-items:center;justify-content:center;
   font-size:34px;font-weight:800;color:rgba(255,255,255,.92);margin-bottom:10px;
-  background:linear-gradient(135deg,#312e81,#6d28d9 60%,#a855f7);position:relative}
-.card .thumb .rank{position:absolute;left:8px;top:8px;font-size:10.5px;font-weight:600;
-  background:rgba(0,0,0,.45);color:#ddd;padding:2px 7px;border-radius:7px}
-.card .thumb .chg{position:absolute;right:8px;top:8px;font-size:11px;font-weight:700;
-  padding:2px 7px;border-radius:7px;background:rgba(0,0,0,.45)}
+  background:linear-gradient(135deg,#312e81,#6d28d9 60%,#a855f7);position:relative;overflow:hidden}
+.card .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:6px}
+.card .thumb .rank{position:absolute;left:8px;top:8px;z-index:2;font-size:10.5px;font-weight:600;
+  background:rgba(0,0,0,.55);color:#ddd;padding:2px 7px;border-radius:7px}
+.card .thumb .chg{position:absolute;right:8px;top:8px;z-index:2;font-size:11px;font-weight:700;
+  padding:2px 7px;border-radius:7px;background:rgba(0,0,0,.55)}
 .chg.up{color:var(--long)} .chg.dn{color:var(--short)} .chg.flat{color:var(--muted)}
 .card .nm{font-weight:700;font-size:14.5px;line-height:1.25;min-height:36px}
 .card .sub{font-size:11px;color:var(--muted);margin-top:2px}
-.card .price-rub{font-size:20px;font-weight:800;color:var(--accent2);margin-top:8px;letter-spacing:-.3px}
+.card .price-from{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-top:8px}
+.card .price-rub{font-size:20px;font-weight:800;color:var(--accent2);letter-spacing:-.3px}
 .card .price-sec{font-size:12px;color:var(--muted);margin-top:1px;font-variant-numeric:tabular-nums}
-.card .buy{margin-top:10px;width:100%;background:linear-gradient(135deg,#8b5cf6,#6d28d9);
+.card .open{margin-top:10px;width:100%;background:linear-gradient(135deg,#8b5cf6,#6d28d9);
   color:#fff;font-size:13px;padding:10px 8px;border-radius:11px;box-shadow:0 3px 14px rgba(139,92,246,.3)}
 
 .empty{color:var(--muted);text-align:center;padding:30px 10px;font-size:14px}
 .pager{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:16px}
 .pager button{padding:9px 14px}
 .pager span{font-size:13px;color:var(--muted)}
+
+/* ---- страница коллекции ---- */
+.back{background:var(--card2);border:1px solid var(--line);color:var(--text);margin-bottom:12px}
+.coll-head{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);
+  border-radius:16px;padding:12px;margin-bottom:12px}
+.coll-img{width:92px;height:92px;border-radius:14px;flex:0 0 92px;overflow:hidden;position:relative;
+  background:linear-gradient(135deg,#312e81,#6d28d9 60%,#a855f7);display:flex;align-items:center;justify-content:center;
+  font-size:30px;font-weight:800}
+.coll-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:4px}
+.coll-meta{flex:1;min-width:0}
+.coll-meta h2{margin:0;font-size:18px}
+.coll-meta .cstats{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--muted)}
+.coll-meta .cstats b{color:var(--text)}
+
+.models{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:12px;scrollbar-width:thin}
+.mchip{flex:0 0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;
+  padding:8px 12px;cursor:pointer;font-size:12.5px;color:var(--muted);line-height:1.35;min-width:120px}
+.mchip b{display:block;color:var(--text);font-size:13px;font-weight:600}
+.mchip.on{border-color:var(--accent);background:rgba(139,92,246,.16);color:#e9ddff}
+.mchip.on b{color:#fff}
+.mchip small{display:block;font-size:11px}
+
+.lots-tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.lots-tools input{flex:1;min-width:180px}
+.lots-tools select{min-width:160px}
+
+.lots{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:12px}
+.lot{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;
+  display:flex;flex-direction:column;position:relative;transition:border-color .15s,transform .12s}
+.lot:hover{border-color:var(--accent);transform:translateY(-2px)}
+.lot-img{height:150px;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  background:linear-gradient(135deg,#312e81,#6d28d9 60%,#a855f7)}
+.lot-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:6px}
+.lot-ph{font-size:32px;font-weight:800;color:rgba(255,255,255,.9)}
+.serial{position:absolute;left:8px;top:8px;z-index:2;font-size:10.5px;font-weight:700;
+  background:rgba(0,0,0,.62);color:#fff;padding:2px 7px;border-radius:7px}
+.lot-body{padding:10px 12px 2px;flex:1;display:flex;flex-direction:column;cursor:pointer}
+.lot-model{font-size:13.5px;font-weight:700;line-height:1.25}
+.rarity{display:inline-block;font-size:10.5px;font-weight:600;color:#d9c9ff;background:rgba(139,92,246,.25);
+  border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:middle}
+.lot-sub{font-size:11.5px;color:var(--muted);margin-top:3px}
+.lot-price{font-size:19px;font-weight:800;color:var(--accent2);margin-top:8px;letter-spacing:-.2px}
+.lot-sec{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lot-venue{font-size:11px;color:var(--long);margin-top:5px}
+.lot .buy{margin:8px 10px 10px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;
+  font-size:13px;padding:10px 8px;border-radius:11px}
+.more{display:block;margin:16px auto 0;padding:12px 22px}
 
 .modal-bg{position:fixed;inset:0;background:rgba(5,6,15,.78);backdrop-filter:blur(4px);
   z-index:80;display:none;align-items:flex-start;justify-content:center;padding:20px 14px;overflow-y:auto}
@@ -83,23 +134,21 @@ button:disabled{opacity:.55;cursor:default}
 .modal .close{position:absolute;right:12px;top:10px;background:none;color:var(--muted);font-size:26px;padding:2px 8px}
 .modal h2{margin:0 36px 4px 0;font-size:19px}
 .modal .m-sub{color:var(--muted);font-size:12.5px;margin-bottom:12px}
-.m-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 14px}
-.m-stat{background:var(--card2);border-radius:11px;padding:9px 8px;text-align:center}
-.m-stat .v{font-size:15px;font-weight:700}
-.m-stat .l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-top:2px}
-.m-price{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.m-price div{background:rgba(139,92,246,.14);border:1px solid rgba(139,92,246,.4);
-  border-radius:11px;padding:8px 12px;font-size:13.5px;font-weight:700;color:#e9ddff}
-.m-price div small{display:block;font-size:10px;color:var(--muted);font-weight:500;text-transform:uppercase}
-.models-title{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;
-  margin:14px 0 8px;font-weight:600}
-.model-row{display:flex;justify-content:space-between;align-items:center;gap:10px;
-  padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
-.model-row:last-child{border-bottom:none}
-.model-row .mr{color:var(--muted);font-size:11.5px}
-.model-row .mp{text-align:right;white-space:nowrap}
-.model-row .mp b{color:var(--accent2)}
-.model-row .mp small{display:block;color:var(--muted);font-size:11px}
+
+.lot-hero{height:230px;border-radius:14px;margin-bottom:12px;position:relative;overflow:hidden;
+  background:linear-gradient(135deg,#312e81,#6d28d9 60%,#a855f7);display:flex;align-items:center;justify-content:center}
+.lot-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:8px}
+.attrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 12px}
+.attr{background:var(--card2);border-radius:11px;padding:9px 11px;font-size:12.5px}
+.attr span{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.4px}
+.attr b{font-weight:600}
+.breakdown{background:var(--card2);border-radius:12px;padding:11px 13px;margin:10px 0 14px;font-size:13px}
+.breakdown div{display:flex;justify-content:space-between;padding:4px 0;color:var(--muted)}
+.breakdown b{color:var(--text);font-weight:600}
+.breakdown .total{border-top:1px solid var(--line);margin-top:6px;padding-top:8px;color:#fff;font-size:15px}
+.breakdown .total b{color:var(--accent2);font-size:17px;font-weight:800}
+.breakdown .total-sub{text-align:right;font-size:12px}
+.ext-link{display:block;text-align:center;color:var(--accent2);font-size:12.5px;margin-top:12px;text-decoration:none}
 
 .field{margin-bottom:12px}
 .field label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:5px}
@@ -121,17 +170,21 @@ button:disabled{opacity:.55;cursor:default}
 @media(max-width:480px){
   .grid{grid-template-columns:repeat(2,1fr);gap:9px}
   .card{padding:10px;border-radius:14px}
-  .card .thumb{height:96px;font-size:27px}
+  .card .thumb{height:104px;font-size:27px}
   .card .price-rub{font-size:17px}
   .card .nm{font-size:13px;min-height:32px}
-  .m-stats{grid-template-columns:repeat(3,1fr)}
+  .lots{grid-template-columns:repeat(2,1fr);gap:9px}
+  .lot-img{height:118px}
+  .lot-price{font-size:17px}
+  .coll-img{width:72px;height:72px;flex-basis:72px}
+  .attrs{grid-template-columns:1fr}
 }
 </style>
 </head>
 <body>
 <header>
   <div class="hrow">
-    <div class="logo">
+    <div class="logo" id="logo">
       <span class="ic">◆</span>
       <div>Vanormous<small>магазин подарков Telegram</small></div>
     </div>
@@ -140,60 +193,79 @@ button:disabled{opacity:.55;cursor:default}
 </header>
 
 <main>
-  <div class="hero">
-    <div>
-      <h1>Каталог подарков Telegram</h1>
-      <p>Цены с биржи salestracker.tg · наценка 2% · рубли, доллары, TON</p>
+  <!-- ===== КАТАЛОГ КОЛЛЕКЦИЙ ===== -->
+  <section id="viewCatalog" class="view active">
+    <div class="hero">
+      <div>
+        <h1>Каталог подарков Telegram</h1>
+        <p id="feesLine">Цены с биржи salestracker.tg</p>
+      </div>
+      <div class="upd" id="upd"><span class="dot"></span>загрузка…</div>
     </div>
-    <div class="upd" id="upd"><span class="dot"></span>загрузка…</div>
-  </div>
 
-  <div class="controls">
-    <input type="search" id="q" placeholder="Поиск: Durov's Cap, Plush Pepe…" autocomplete="off">
-    <select id="sort">
-      <option value="rank">По популярности</option>
-      <option value="price_asc">Сначала дешёвые</option>
-      <option value="price_desc">Сначала дорогие</option>
-      <option value="change_desc">Рост за 24ч</option>
-      <option value="change_asc">Падение за 24ч</option>
-      <option value="name">По названию</option>
-    </select>
-  </div>
+    <div class="controls">
+      <input type="search" id="q" placeholder="Поиск: Durov's Cap, Plush Pepe…" autocomplete="off">
+      <select id="sort">
+        <option value="rank">По популярности</option>
+        <option value="price_asc">Сначала дешёвые</option>
+        <option value="price_desc">Сначала дорогие</option>
+        <option value="change_desc">Рост за 24ч</option>
+        <option value="change_asc">Падение за 24ч</option>
+        <option value="name">По названию</option>
+      </select>
+    </div>
 
-  <div id="grid" class="grid"></div>
-  <div id="empty" class="empty" style="display:none">Ничего не найдено</div>
-  <div class="pager" id="pager" style="display:none">
-    <button class="btn-ghost btn-small" id="prevBtn">← Назад</button>
-    <span id="pageInfo"></span>
-    <button class="btn-ghost btn-small" id="nextBtn">Вперёд →</button>
-  </div>
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty" style="display:none">Ничего не найдено</div>
+    <div class="pager" id="pager" style="display:none">
+      <button class="btn-ghost btn-small" id="prevBtn">← Назад</button>
+      <span id="pageInfo"></span>
+      <button class="btn-ghost btn-small" id="nextBtn">Вперёд →</button>
+    </div>
+  </section>
+
+  <!-- ===== КОЛЛЕКЦИЯ: МОДЕЛИ + ЛОТЫ ===== -->
+  <section id="viewCollection" class="view">
+    <button class="back btn-small" id="backBtn">← Все подарки</button>
+    <div class="coll-head" id="collHead"></div>
+    <div class="models" id="modelsBar"></div>
+    <div class="lots-tools">
+      <input id="serialQ" placeholder="Поиск по номеру: 14881" inputmode="numeric" autocomplete="off">
+      <select id="lotSort">
+        <option value="listing">Сначала дешёвые</option>
+        <option value="rarity">По редкости</option>
+        <option value="serial">По номеру</option>
+        <option value="recent">Новые</option>
+      </select>
+    </div>
+    <div id="lotsGrid" class="lots"></div>
+    <div id="lotsEmpty" class="empty" style="display:none">Лотов не найдено</div>
+    <button class="btn-ghost more" id="moreBtn" style="display:none">Показать ещё</button>
+  </section>
 </main>
 
-<div class="foot">
-  Цены обновляются автоматически каждые 5 секунд и включают наценку сервиса 2%.
-  Витрина использует открытые данные salestracker.tg (агрегатор бирж подарков Telegram).
-  Оплата подключается на следующем этапе.
+<div class="foot" id="footNote">
+  Цены обновляются автоматически каждые 5 секунд. В цену входит цена лота на бирже + комиссия
+  трейдера + комиссия за вывод с биржи + комиссия магазина.
 </div>
 
-<div class="modal-bg" id="itemModal">
-  <div class="modal" id="itemModalBox"></div>
-</div>
-
-<div class="modal-bg" id="orderModal">
-  <div class="modal" id="orderModalBox"></div>
-</div>
-
+<!-- модалка лота -->
+<div class="modal-bg" id="lotModal"><div class="modal" id="lotModalBox"></div></div>
+<!-- модалка заказа -->
+<div class="modal-bg" id="orderModal"><div class="modal" id="orderModalBox"></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 24;
+const REFRESH_MS = 5000;
 
 let catalog = [];
 let page = 1;
-let currentItem = null;
-let refreshTimer = null;
-let lastUpdated = 0;
+let view = 'catalog';
+let currentSlug = null;
+let collInfo = null;
+let lotsState = { slug: null, model: '', sort: 'listing', items: [], nextCursor: null, lookup: null };
 
 function toast(msg){
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -210,267 +282,391 @@ function initials(name){
   const words = String(name).replace(/['’]/g,'').split(/[\s\-]+/).filter(Boolean);
   return (words.slice(0,2).map(w => w[0]).join('') || '◆').toUpperCase();
 }
-function chgClass(c){
-  if (c === null || c === undefined) return 'flat';
-  return c > 0 ? 'up' : (c < 0 ? 'dn' : 'flat');
-}
-function chgText(c){
-  if (c === null || c === undefined) return '—';
-  return (c > 0 ? '+' : '') + Number(c).toFixed(1) + '%';
+function chgClass(c){ if (c === null || c === undefined) return 'flat'; return c > 0 ? 'up' : (c < 0 ? 'dn' : 'flat'); }
+function chgText(c){ if (c === null || c === undefined) return '—'; return (c > 0 ? '+' : '') + Number(c).toFixed(1) + '%'; }
+function imgTag(url, alt){
+  if (!url) return '';
+  return '<img src="' + esc(url) + '" alt="' + esc(alt || '') + '" loading="lazy" onerror="this.remove()">';
 }
 
+/* ================= КАТАЛОГ ================= */
 function filteredSorted(){
   const q = ($('q').value || '').trim().toLowerCase();
   let arr = catalog.filter(it => !q || it.name.toLowerCase().includes(q) || it.slug.includes(q));
   const s = $('sort').value;
   if (s === 'rank') arr.sort((a,b) => a.rank - b.rank);
-  else if (s === 'price_asc') arr.sort((a,b) => a.price_rub - b.price_rub);
-  else if (s === 'price_desc') arr.sort((a,b) => b.price_rub - a.price_rub);
+  else if (s === 'price_asc') arr.sort((a,b) => (a.fees ? a.fees.total_rub : 0) - (b.fees ? b.fees.total_rub : 0));
+  else if (s === 'price_desc') arr.sort((a,b) => (b.fees ? b.fees.total_rub : 0) - (a.fees ? a.fees.total_rub : 0));
   else if (s === 'change_desc') arr.sort((a,b) => (b.change ?? -999) - (a.change ?? -999));
   else if (s === 'change_asc') arr.sort((a,b) => (a.change ?? 999) - (b.change ?? 999));
   else if (s === 'name') arr.sort((a,b) => a.name.localeCompare(b.name, 'ru'));
   return arr;
 }
 
-function render(){
+function renderCatalog(){
   const arr = filteredSorted();
   const totalPages = Math.max(1, Math.ceil(arr.length / PAGE_SIZE));
   if (page > totalPages) page = totalPages;
   const slice = arr.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
 
   $('empty').style.display = arr.length ? 'none' : 'block';
+  $('empty').textContent = catalog.length ? 'Ничего не найдено' : 'Загружаю каталог с биржи…';
   $('pager').style.display = arr.length > PAGE_SIZE ? 'flex' : 'none';
-  $('pageInfo').textContent = `Стр. ${page} из ${totalPages} · всего ${arr.length}`;
+  $('pageInfo').textContent = 'Стр. ' + page + ' из ' + totalPages + ' · всего ' + arr.length;
 
-  $('grid').innerHTML = slice.map(it => `
-    <div class="card" data-slug="${esc(it.slug)}">
-      <div class="thumb">
-        <span class="rank">#${it.rank}</span>
-        <span class="chg ${chgClass(it.change)}" data-chg="${esc(it.slug)}">${chgText(it.change)}</span>
-        <span>${esc(initials(it.name))}</span>
-      </div>
-      <div class="nm">${esc(it.name)}</div>
-      <div class="sub">моделей/предметов: ${fmtNum(it.supply)}</div>
-      <div class="price-rub" data-rub="${esc(it.slug)}">${fmtNum(it.price_rub)} ₽</div>
-      <div class="price-sec" data-sec="${esc(it.slug)}">$${fmtNum(it.price_usd, 2)} · ${fmtNum(it.price_ton, 2)} TON</div>
-      <button class="buy" data-buy="${esc(it.slug)}">Купить</button>
-    </div>`).join('');
+  $('grid').innerHTML = slice.map(it => {
+    const f = it.fees || {};
+    return '<div class="card" data-slug="' + esc(it.slug) + '">' +
+      '<div class="thumb">' +
+        '<span class="rank">#' + it.rank + '</span>' +
+        '<span class="chg ' + chgClass(it.change) + '">' + chgText(it.change) + '</span>' +
+        '<span>' + esc(initials(it.name)) + '</span>' + imgTag(it.image, it.name) +
+      '</div>' +
+      '<div class="nm">' + esc(it.name) + '</div>' +
+      '<div class="sub">лоты от floor ' + fmtNum(it.floor_ton, 2) + ' TON</div>' +
+      '<div class="price-from">цена от</div>' +
+      '<div class="price-rub">' + fmtNum(f.total_rub) + ' ₽</div>' +
+      '<div class="price-sec">$' + fmtNum(f.total_usd, 2) + ' · ' + fmtNum(f.total_ton, 2) + ' TON</div>' +
+      '<button class="open" data-open="' + esc(it.slug) + '">Смотреть лоты</button>' +
+    '</div>';
+  }).join('');
 
   $('grid').querySelectorAll('.card').forEach(el => {
     el.onclick = (e) => {
-      const buy = e.target.closest('[data-buy]');
-      const slug = el.dataset.slug;
-      if (buy){ e.stopPropagation(); openOrder(catalog.find(x => x.slug === slug)); return; }
-      openItem(slug);
+      if (e.target.closest('[data-open]')) e.stopPropagation();
+      openCollection(el.dataset.slug);
     };
   });
 }
 
-function updatePricesInDOM(){
-  catalog.forEach(it => {
-    const rub = document.querySelector(`[data-rub="${it.slug}"]`);
-    if (rub) rub.textContent = fmtNum(it.price_rub) + ' ₽';
-    const sec = document.querySelector(`[data-sec="${it.slug}"]`);
-    if (sec) sec.textContent = `$${fmtNum(it.price_usd, 2)} · ${fmtNum(it.price_ton, 2)} TON`;
-    const chg = document.querySelector(`[data-chg="${it.slug}"]`);
-    if (chg){ chg.textContent = chgText(it.change); chg.className = 'chg ' + chgClass(it.change); }
-  });
-}
-
-async function loadCatalog(){
+async function loadCatalog(silent){
   try {
     const r = await fetch('/api/catalog', {cache:'no-store'});
     const data = await r.json();
     if (!data.ok) throw new Error(data.error || 'Ошибка');
     catalog = data.items || [];
-    lastUpdated = data.updated || 0;
-    $('rates').innerHTML = `TON <b>$${fmtNum(data.rates.ton_usd, 3)}</b> · USD <b>${fmtNum(data.rates.usd_rub, 2)} ₽</b>`;
-    $('upd').className = 'upd';
-    $('upd').innerHTML = `<span class="dot"></span>цена обновлена ${data.updated_text || '—'}`;
-    if (!catalog.length){
-      $('grid').innerHTML = '';
-      $('empty').style.display = 'block';
-      $('empty').textContent = 'Каталог загружается с биржи… подождите несколько секунд';
-    } else {
-      render();
+    $('rates').innerHTML = 'TON <b>$' + fmtNum(data.rates.ton_usd, 3) + '</b> · USD <b>' + fmtNum(data.rates.usd_rub, 2) + ' ₽</b>';
+    if (data.fees_cfg){
+      $('feesLine').textContent = 'Биржа salestracker.tg · магазин ' + data.fees_cfg.shop + '% · трейдер ' +
+        data.fees_cfg.trader + '% · вывод ' + data.fees_cfg.withdraw + '%';
     }
+    $('upd').className = 'upd';
+    $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + (data.updated_text || '—');
+    renderCatalog();
+  } catch (e){
+    if (!silent){
+      $('upd').className = 'upd err';
+      $('upd').innerHTML = '<span class="dot"></span>нет связи с сервером';
+    }
+  }
+}
+
+/* ================= КОЛЛЕКЦИЯ ================= */
+function showView(v){
+  view = v;
+  $('viewCatalog').classList.toggle('active', v === 'catalog');
+  $('viewCollection').classList.toggle('active', v === 'collection');
+  $('footNote').style.display = v === 'catalog' ? '' : 'none';
+  window.scrollTo(0, 0);
+}
+
+async function openCollection(slug){
+  currentSlug = slug;
+  lotsState = { slug: slug, model: '', sort: 'listing', items: [], nextCursor: null, lookup: null };
+  $('serialQ').value = '';
+  $('lotSort').value = 'listing';
+  $('collHead').innerHTML = '<div class="empty" style="padding:14px;width:100%">Загружаю коллекцию…</div>';
+  $('modelsBar').innerHTML = '';
+  $('lotsGrid').innerHTML = '';
+  $('lotsEmpty').style.display = 'none';
+  $('moreBtn').style.display = 'none';
+  showView('collection');
+  await loadCollectionInfo();
+  await loadLots(true);
+}
+
+async function loadCollectionInfo(){
+  try {
+    const r = await fetch('/api/collection/' + encodeURIComponent(currentSlug), {cache:'no-store'});
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Ошибка');
+    collInfo = d;
+    renderCollectionHead();
+    renderModels();
+  } catch (e){
+    $('collHead').innerHTML = '<div class="empty" style="padding:14px;width:100%">Не удалось загрузить коллекцию: ' + esc(e.message) + '</div>';
+  }
+}
+
+function renderCollectionHead(){
+  const d = collInfo;
+  if (!d) return;
+  $('collHead').innerHTML =
+    '<div class="coll-img"><span>' + esc(initials(d.name)) + '</span>' + imgTag(d.image, d.name) + '</div>' +
+    '<div class="coll-meta">' +
+      '<h2>' + esc(d.name) + '</h2>' +
+      '<div class="cstats">' +
+        '<span>последняя продажа <b>' + fmtNum(d.last_sale_ton, 2) + ' TON</b></span>' +
+        '<span>объём 24ч <b>' + fmtNum(d.volume_24h, 1) + ' TON</b></span>' +
+        '<span>продаж <b>' + fmtNum(d.sales_count) + '</b></span>' +
+      '</div>' +
+    '</div>';
+}
+
+function renderModels(){
+  const d = collInfo;
+  if (!d) return;
+  const bar = $('modelsBar');
+  let html = '<div class="mchip ' + (lotsState.model === '' ? 'on' : '') + '" data-model="">' +
+    '<b>Все модели</b><small>любая редкость</small></div>';
+  (d.models || []).forEach(m => {
+    const on = lotsState.model === m.name ? ' on' : '';
+    const floorTxt = m.floor_ton ? ('от ' + fmtNum(m.floor_ton, 1) + ' TON') : (m.last_sale_ton ? ('посл. ' + fmtNum(m.last_sale_ton, 1) + ' TON') : 'нет лотов');
+    html += '<div class="mchip' + on + '" data-model="' + esc(m.name) + '">' +
+      '<b>' + esc(m.name) + '</b>' +
+      '<small>редкость ' + (m.rarity_pct != null ? m.rarity_pct + '%' : '—') + ' · ' + floorTxt + '</small></div>';
+  });
+  bar.innerHTML = html;
+  bar.querySelectorAll('.mchip').forEach(el => {
+    el.onclick = () => {
+      lotsState.model = el.dataset.model;
+      lotsState.lookup = null;
+      $('serialQ').value = '';
+      renderModels();
+      loadLots(true);
+    };
+  });
+}
+
+function lotCard(it){
+  const p = it.price || {};
+  const md = it.model || {}, bd = it.backdrop || {};
+  const bg = (it.colors && it.colors.center) ? it.colors.center : '#312e81';
+  return '<div class="lot" data-id="' + esc(it.id) + '">' +
+    '<div class="lot-img" style="background:' + esc(bg) + '">' +
+      '<span class="lot-ph">' + esc(initials(it.gift_name || '')) + '</span>' +
+      imgTag(it.thumb || it.art, it.title) +
+      '<span class="serial">#' + esc(it.serial) + '</span>' +
+    '</div>' +
+    '<div class="lot-body">' +
+      '<div class="lot-model">' + esc(md.name || '—') +
+        (md.rarity ? '<span class="rarity">' + esc(md.rarity) + '%</span>' : '') + '</div>' +
+      '<div class="lot-sub">фон: ' + esc(bd.name || '—') + (bd.rarity ? ' · ' + esc(bd.rarity) + '%' : '') + '</div>' +
+      '<div class="lot-price">' + fmtNum(p.total_rub) + ' ₽</div>' +
+      '<div class="lot-sec">$' + fmtNum(p.total_usd, 2) + ' · ' + fmtNum(p.total_ton, 2) + ' TON</div>' +
+      '<div class="lot-venue">В продаже: ' + esc(it.venue || '—') + '</div>' +
+    '</div>' +
+    '<button class="buy" data-buy="' + esc(it.id) + '">Купить</button>' +
+  '</div>';
+}
+
+function renderLots(){
+  const grid = $('lotsGrid');
+  const items = lotsState.items || [];
+  if (!items.length){
+    grid.innerHTML = '';
+    $('lotsEmpty').style.display = 'block';
+    $('lotsEmpty').textContent = lotsState.lookup
+      ? 'Лот с номером #' + lotsState.lookup + ' не найден в продаже'
+      : 'Лотов в продаже не найдено';
+    $('moreBtn').style.display = 'none';
+    return;
+  }
+  $('lotsEmpty').style.display = 'none';
+  grid.innerHTML = items.map(lotCard).join('');
+  grid.querySelectorAll('.lot').forEach(el => {
+    const it = items.find(x => x.id === el.dataset.id);
+    if (!it) return;
+    el.querySelector('.lot-img').onclick = () => openLot(it);
+    el.querySelector('.lot-body').onclick = () => openLot(it);
+    el.querySelector('.buy').onclick = (e) => { e.stopPropagation(); openOrder(it); };
+  });
+  $('moreBtn').style.display = lotsState.nextCursor && !lotsState.lookup ? 'block' : 'none';
+}
+
+async function loadLots(reset){
+  if (reset){ lotsState.items = []; lotsState.nextCursor = null; }
+  const params = new URLSearchParams();
+  params.set('limit', '24');
+  params.set('sort', lotsState.sort);
+  if (lotsState.model) params.set('model', lotsState.model);
+  if (!reset && lotsState.nextCursor) params.set('cursor', lotsState.nextCursor);
+  try {
+    const r = await fetch('/api/lots/' + encodeURIComponent(lotsState.slug) + '?' + params.toString(), {cache:'no-store'});
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Ошибка');
+    if (reset) lotsState.items = d.items || [];
+    else lotsState.items = lotsState.items.concat(d.items || []);
+    lotsState.nextCursor = d.next_cursor || null;
+    $('upd').className = 'upd';
+    $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + (d.updated_text || '—');
+    renderLots();
   } catch (e){
     $('upd').className = 'upd err';
-    $('upd').innerHTML = `<span class="dot"></span>нет связи с сервером`;
-  } finally {
-    clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(loadCatalog, 5000);
+    $('upd').innerHTML = '<span class="dot"></span>нет связи с сервером';
+    renderLots();
   }
 }
 
-/* ---------- карточка товара ---------- */
-async function openItem(slug){
-  const it = catalog.find(x => x.slug === slug);
-  if (!it) return;
-  currentItem = it;
-  const modal = $('itemModal');
-  const box = $('itemModalBox');
-  modal.classList.add('show');
-  document.body.style.overflow = 'hidden';
-  box.innerHTML = `
-    <button class="close" id="closeItem">×</button>
-    <h2>${esc(it.name)}</h2>
-    <div class="m-sub">Коллекция подарков Telegram · место №${it.rank} по капитализации</div>
-    <div class="m-price">
-      <div><small>в рублях</small>${fmtNum(it.price_rub)} ₽</div>
-      <div><small>в долларах</small>$${fmtNum(it.price_usd, 2)}</div>
-      <div><small>в TON</small>${fmtNum(it.price_ton, 2)}</div>
-    </div>
-    <div class="m-stats">
-      <div class="m-stat"><div class="v">${fmtNum(it.floor_ton, 1)}</div><div class="l">floor, TON</div></div>
-      <div class="m-stat"><div class="v" style="color:${it.change>0?'var(--long)':(it.change<0?'var(--short)':'var(--muted)')}">${chgText(it.change)}</div><div class="l">за 24 часа</div></div>
-      <div class="m-stat"><div class="v">${fmtNum(it.volume_ton)}</div><div class="l">объём 24ч, TON</div></div>
-    </div>
-    <button class="btn-primary" id="buyFloor">Купить по floor · ${fmtNum(it.price_rub)} ₽</button>
-    <div class="models-title">Модели коллекции</div>
-    <div id="modelsBox" class="empty" style="padding:12px">Загружаю модели…</div>
-  `;
-  $('closeItem').onclick = closeItemModal;
-  modal.onclick = (e) => { if (e.target === modal) closeItemModal(); };
-  $('buyFloor').onclick = () => openOrder(it);
-
+async function refreshLots(){
+  if (!lotsState.slug || lotsState.lookup) return;
+  const params = new URLSearchParams();
+  params.set('limit', '24');
+  params.set('sort', lotsState.sort);
+  if (lotsState.model) params.set('model', lotsState.model);
   try {
-    const r = await fetch('/api/models/' + encodeURIComponent(slug));
-    const data = await r.json();
-    if (!data.ok) throw new Error(data.error || 'Ошибка');
-    const models = data.models || [];
-    if (!models.length){
-      $('modelsBox').className = 'empty';
-      $('modelsBox').textContent = 'Модели не указаны';
-    } else {
-      $('modelsBox').className = '';
-      $('modelsBox').innerHTML = models.map(m => `
-        <div class="model-row">
-          <div>
-            <div>${esc(m.name)}</div>
-            <div class="mr">редкость ${esc(m.rarity || '—')}</div>
-          </div>
-          <div class="mp">
-            <b>${fmtNum(m.price_rub)} ₽</b>
-            <small>$${fmtNum(m.price_usd, 2)} · ${fmtNum(m.price_ton, 2)} TON</small>
-            <button class="btn-ghost btn-small" data-mbuy="${esc(m.name)}">Купить</button>
-          </div>
-        </div>`).join('');
-      $('modelsBox').querySelectorAll('[data-mbuy]').forEach(b => {
-        b.onclick = () => openOrder(it, b.dataset.mbuy);
-      });
-    }
-  } catch (e){
-    $('modelsBox').className = 'empty';
-    $('modelsBox').textContent = 'Не удалось загрузить модели: ' + e.message;
-  }
+    const r = await fetch('/api/lots/' + encodeURIComponent(lotsState.slug) + '?' + params.toString(), {cache:'no-store'});
+    const d = await r.json();
+    if (!d.ok) return;
+    const fresh = d.items || [];
+    let changed = false;
+    fresh.forEach(f => {
+      const idx = lotsState.items.findIndex(x => x.id === f.id);
+      if (idx >= 0){ lotsState.items[idx] = f; changed = true; }
+    });
+    if (changed) renderLots();
+    $('upd').className = 'upd';
+    $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + (d.updated_text || '—');
+  } catch (e){ /* тихо, попробуем в следующий раз */ }
 }
 
-function closeItemModal(){
-  $('itemModal').classList.remove('show');
+async function serialSearch(){
+  const q = ($('serialQ').value || '').trim().replace(/^#/, '');
+  if (!q) { lotsState.lookup = null; loadLots(true); return; }
+  try {
+    const r = await fetch('/api/lookup?collection=' + encodeURIComponent(lotsState.slug) + '&q=' + encodeURIComponent(q));
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Ошибка');
+    lotsState.lookup = q;
+    lotsState.items = d.items || [];
+    lotsState.nextCursor = null;
+    renderLots();
+  } catch (e){ toast('Ошибка поиска: ' + e.message); }
+}
+
+/* ================= МОДАЛКИ ================= */
+function closeModals(){
+  $('lotModal').classList.remove('show');
+  $('orderModal').classList.remove('show');
   document.body.style.overflow = '';
 }
 
-/* ---------- оформление заказа ---------- */
-function openOrder(it, modelName){
-  if (!it){ toast('Товар не найден'); return; }
-  $('itemModal').classList.remove('show');
+function openLot(it){
+  const p = it.price || {};
+  const cfg = it.fees_cfg || {shop: 2, trader: 5, withdraw: 1};
+  const md = it.model || {}, bd = it.backdrop || {}, sy = it.symbol || {};
+  const bg = (it.colors && it.colors.center) ? it.colors.center : '#312e81';
+  const modal = $('lotModal');
+  const box = $('lotModalBox');
+  box.innerHTML =
+    '<button class="close" id="closeLot">×</button>' +
+    '<div class="lot-hero" style="background:' + esc(bg) + '">' + imgTag(it.art || it.image || it.thumb, it.title) + '</div>' +
+    '<h2>' + esc(it.title || it.gift_name) + '</h2>' +
+    '<div class="m-sub">' + esc(it.gift_name) + ' · номер #' + esc(it.serial) + (it.venue ? ' · в продаже на ' + esc(it.venue) : '') + '</div>' +
+    '<div class="attrs">' +
+      '<div class="attr"><span>Модель</span><b>' + esc(md.name || '—') + (md.rarity ? ' · ' + esc(md.rarity) + '%' : '') + '</b></div>' +
+      '<div class="attr"><span>Фон</span><b>' + esc(bd.name || '—') + (bd.rarity ? ' · ' + esc(bd.rarity) + '%' : '') + '</b></div>' +
+      '<div class="attr"><span>Символ</span><b>' + esc(sy.name || '—') + (sy.rarity ? ' · ' + esc(sy.rarity) + '%' : '') + '</b></div>' +
+      '<div class="attr"><span>Площадка</span><b>' + esc(it.venue || '—') + '</b></div>' +
+    '</div>' +
+    '<div class="breakdown">' +
+      '<div><span>Цена лота на бирже</span><b>' + fmtNum(p.base_ton, 2) + ' TON</b></div>' +
+      '<div><span>Комиссия трейдера (' + cfg.trader + '%)</span><b>+ ' + fmtNum(p.trader_fee_ton, 2) + ' TON</b></div>' +
+      '<div><span>Комиссия за вывод с биржи (' + cfg.withdraw + '%)</span><b>+ ' + fmtNum(p.withdraw_fee_ton, 2) + ' TON</b></div>' +
+      '<div><span>Комиссия магазина (' + cfg.shop + '%)</span><b>+ ' + fmtNum(p.shop_fee_ton, 2) + ' TON</b></div>' +
+      '<div class="total"><span>Итого</span><b>' + fmtNum(p.total_rub) + ' ₽</b></div>' +
+      '<div class="total-sub">' + fmtNum(p.total_ton, 2) + ' TON · $' + fmtNum(p.total_usd, 2) + '</div>' +
+    '</div>' +
+    '<button class="btn-primary" id="lotBuy">Купить</button>' +
+    (it.listing_url ? '<a class="ext-link" href="' + esc(it.listing_url) + '" target="_blank" rel="noopener">Открыть лот на площадке</a>' : '');
+  modal.classList.add('show');
+  document.body.style.overflow = 'hidden';
+  $('closeLot').onclick = closeModals;
+  modal.onclick = (e) => { if (e.target === modal) closeModals(); };
+  $('lotBuy').onclick = () => openOrder(it);
+}
+
+function openOrder(it){
+  $('lotModal').classList.remove('show');
+  const p = it.price || {};
   const modal = $('orderModal');
   const box = $('orderModalBox');
   modal.classList.add('show');
   document.body.style.overflow = 'hidden';
-  const title = modelName ? `${it.name} · ${modelName}` : it.name;
-  box.innerHTML = `
-    <button class="close" id="closeOrder">×</button>
-    <h2>Оформление заказа</h2>
-    <div class="m-sub">Заполните контакт — менеджер свяжется для оплаты</div>
-    <div class="summary">
-      <div><b>${esc(title)}</b></div>
-      <div style="margin-top:4px">
-        ${fmtNum(it.price_rub)} ₽ · $${fmtNum(it.price_usd, 2)} · ${fmtNum(it.price_ton, 2)} TON
-      </div>
-    </div>
-    <div class="field">
-      <label>Контакт для связи (Telegram @username или телефон)</label>
-      <input id="oContact" placeholder="@username" autocomplete="off">
-    </div>
-    <div class="field">
-      <label>Способ оплаты</label>
-      <select id="oMethod">
-        <option value="Банковская карта">Банковская карта</option>
-        <option value="СБП">СБП</option>
-        <option value="Криптовалюта (TON)">Криптовалюта (TON)</option>
-      </select>
-    </div>
-    <div class="field">
-      <label>Валюта оплаты</label>
-      <select id="oCurrency">
-        <option value="RUB">Рубли (₽)</option>
-        <option value="USD">Доллары ($)</option>
-        <option value="TON">TON</option>
-      </select>
-    </div>
-    <div class="field">
-      <label>Комментарий (необязательно)</label>
-      <textarea id="oComment" placeholder="Номер модели, пожелания…"></textarea>
-    </div>
-    <button class="btn-primary" id="oSubmit">Оформить заказ</button>
-    <div class="hint">Онлайн-оплата подключается на следующем этапе. Сейчас заявка сохраняется,
-      и с вами связываются по указанному контакту.</div>
-  `;
-  $('closeOrder').onclick = closeOrderModal;
-  modal.onclick = (e) => { if (e.target === modal) closeOrderModal(); };
+  box.innerHTML =
+    '<button class="close" id="closeOrder">×</button>' +
+    '<h2>Оформление заказа</h2>' +
+    '<div class="m-sub">Заполните контакт — с вами свяжутся для оплаты</div>' +
+    '<div class="summary"><div><b>' + esc(it.title || it.gift_name) + '</b></div>' +
+      '<div style="margin-top:4px">' + fmtNum(p.total_rub) + ' ₽ · $' + fmtNum(p.total_usd, 2) + ' · ' + fmtNum(p.total_ton, 2) + ' TON</div></div>' +
+    '<div class="field"><label>Контакт для связи (Telegram @username или телефон)</label>' +
+      '<input id="oContact" placeholder="@username" autocomplete="off"></div>' +
+    '<div class="field"><label>Способ оплаты</label><select id="oMethod">' +
+      '<option value="Банковская карта">Банковская карта</option>' +
+      '<option value="СБП">СБП</option>' +
+      '<option value="Криптовалюта (TON)">Криптовалюта (TON)</option></select></div>' +
+    '<div class="field"><label>Валюта оплаты</label><select id="oCurrency">' +
+      '<option value="RUB">Рубли (₽)</option><option value="USD">Доллары ($)</option><option value="TON">TON</option></select></div>' +
+    '<div class="field"><label>Комментарий (необязательно)</label><textarea id="oComment" placeholder="Пожелания…"></textarea></div>' +
+    '<button class="btn-primary" id="oSubmit">Оформить заказ</button>' +
+    '<div class="hint">Онлайн-оплата подключается на следующем этапе. Сейчас заявка сохраняется, и с вами связываются по указанному контакту.</div>';
+  $('closeOrder').onclick = closeModals;
+  modal.onclick = (e) => { if (e.target === modal) closeModals(); };
   $('oSubmit').onclick = async () => {
     const contact = $('oContact').value.trim();
     if (contact.length < 2){ toast('Укажите Telegram или телефон'); return; }
     $('oSubmit').disabled = true;
     try {
       const r = await fetch('/api/order', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          slug: it.slug, item_name: it.name, model: modelName || '',
-          price_ton: it.price_ton, price_usd: it.price_usd, price_rub: it.price_rub,
+          slug: it.slug, item_name: it.title || it.gift_name,
+          model: (it.model && it.model.name ? it.model.name : '') + (it.model && it.model.rarity ? ' (' + it.model.rarity + '%)' : ''),
+          serial: it.serial, base_ton: p.base_ton, price_ton: p.total_ton,
+          price_usd: p.total_usd, price_rub: p.total_rub,
           currency: $('oCurrency').value, method: $('oMethod').value,
-          contact, comment: $('oComment').value
+          contact: contact, comment: $('oComment').value
         })
       });
       const data = await r.json();
       if (!data.ok) throw new Error(data.error || 'Ошибка');
-      box.innerHTML = `
-        <button class="close" id="closeOrder2">×</button>
-        <div class="ok-box">
-          <div style="font-size:42px">✓</div>
-          <div class="big">Заказ принят</div>
-          <div class="num">${esc(data.order_id)}</div>
-          <div class="m-sub" style="margin-top:8px">${esc(title)}</div>
-          <div class="hint" style="margin-top:12px">${esc(data.message)}</div>
-          <div class="spacer" style="height:14px"></div>
-          <button class="btn-primary" id="okClose">Готово</button>
-        </div>`;
-      $('closeOrder2').onclick = closeOrderModal;
-      $('okClose').onclick = closeOrderModal;
-    } catch (e){
-      toast(e.message);
-      $('oSubmit').disabled = false;
-    }
+      box.innerHTML =
+        '<button class="close" id="closeOrder2">×</button>' +
+        '<div class="ok-box"><div style="font-size:42px">✓</div>' +
+        '<div class="big">Заказ принят</div><div class="num">' + esc(data.order_id) + '</div>' +
+        '<div class="m-sub" style="margin-top:8px">' + esc(it.title || it.gift_name) + '</div>' +
+        '<div class="hint" style="margin-top:12px">' + esc(data.message) + '</div>' +
+        '<div style="height:14px"></div><button class="btn-primary" id="okClose">Готово</button></div>';
+      $('closeOrder2').onclick = closeModals;
+      $('okClose').onclick = closeModals;
+    } catch (e){ toast(e.message); $('oSubmit').disabled = false; }
   };
 }
 
-function closeOrderModal(){
-  $('orderModal').classList.remove('show');
-  document.body.style.overflow = '';
-}
-
-$('q').addEventListener('input', () => { page = 1; render(); });
-$('sort').addEventListener('change', () => { page = 1; render(); });
-$('prevBtn').onclick = () => { if (page > 1){ page--; render(); window.scrollTo(0,0); } };
+/* ================= СОБЫТИЯ ================= */
+$('q').addEventListener('input', () => { page = 1; renderCatalog(); });
+$('sort').addEventListener('change', () => { page = 1; renderCatalog(); });
+$('prevBtn').onclick = () => { if (page > 1){ page--; renderCatalog(); window.scrollTo(0,0); } };
 $('nextBtn').onclick = () => {
   const total = Math.ceil(filteredSorted().length / PAGE_SIZE);
-  if (page < total){ page++; render(); window.scrollTo(0,0); }
+  if (page < total){ page++; renderCatalog(); window.scrollTo(0,0); }
 };
+$('backBtn').onclick = () => { currentSlug = null; lotsState = { slug: null, model: '', sort: 'listing', items: [], nextCursor: null, lookup: null }; showView('catalog'); loadCatalog(true); };
+$('logo').onclick = () => { if (view !== 'catalog'){ $('backBtn').click(); } };
+$('lotSort').onchange = () => { lotsState.sort = $('lotSort').value; lotsState.lookup = null; loadLots(true); };
+$('serialQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') serialSearch(); });
+$('serialQ').addEventListener('input', () => {
+  if (($('serialQ').value || '').trim() === '' && lotsState.lookup){ lotsState.lookup = null; loadLots(true); }
+});
+$('moreBtn').onclick = () => loadLots(false);
 
-loadCatalog();
+setInterval(() => {
+  if (document.querySelector('.modal-bg.show')) return;
+  if (view === 'catalog') loadCatalog(true);
+  else if (view === 'collection') refreshLots();
+}, REFRESH_MS);
+
+loadCatalog(false);
 </script>
 </body>
 </html>
