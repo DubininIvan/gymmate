@@ -111,9 +111,9 @@ button:disabled{opacity:.55;cursor:default}
 .lot{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;
   display:flex;flex-direction:column;position:relative;transition:border-color .15s,transform .12s}
 .lot:hover{border-color:var(--accent);transform:translateY(-2px)}
-.lot-img{height:165px;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;
+.lot-img{aspect-ratio:1/1;height:auto;width:100%;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;
   overflow:hidden;background:var(--c2,#241d63)}
-.lot-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.lot-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1}
 .lot-ph{font-size:32px;font-weight:800;color:rgba(255,255,255,.9);position:relative;z-index:1}
 .serial{position:absolute;left:8px;top:8px;z-index:2;font-size:10.5px;font-weight:700;
   background:rgba(0,0,0,.62);color:#fff;padding:2px 7px;border-radius:7px}
@@ -137,9 +137,9 @@ button:disabled{opacity:.55;cursor:default}
 .modal h2{margin:0 36px 4px 0;font-size:19px}
 .modal .m-sub{color:var(--muted);font-size:12.5px;margin-bottom:12px}
 
-.lot-hero{height:340px;margin:-18px -18px 14px;border-radius:18px 18px 0 0;position:relative;overflow:hidden;
+.lot-hero{aspect-ratio:1/1;height:auto;width:calc(100% + 36px);margin:-18px -18px 14px;border-radius:18px 18px 0 0;position:relative;overflow:hidden;
   background:var(--c2,#241d63);display:flex;align-items:center;justify-content:center}
-.lot-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.lot-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1}
 .lot-hero::after{content:'';position:absolute;left:0;right:0;bottom:0;height:130px;z-index:2;pointer-events:none;
   background:linear-gradient(to top,rgba(0,0,0,.46),rgba(0,0,0,0))}
 .lot-hero-text{position:absolute;left:12px;right:12px;bottom:14px;z-index:3;text-align:center;pointer-events:none;
@@ -197,8 +197,6 @@ button:disabled{opacity:.55;cursor:default}
   .card .price-rub{font-size:17px}
   .card .nm{font-size:13px;min-height:32px}
   .lots{grid-template-columns:repeat(2,1fr);gap:9px}
-  .lot-img{height:132px}
-  .lot-hero{height:260px}
   .lot-price{font-size:17px}
   .coll-img{width:72px;height:72px;flex-basis:72px}
   .attrs{grid-template-columns:1fr}
@@ -349,7 +347,7 @@ function renderCatalog(){
       '<div class="sub">лоты от floor ' + fmtNum(it.floor_ton, 2) + ' TON</div>' +
       '<div class="price-from">цена от</div>' +
       '<div class="price-rub">' + fmtNum(f.total_rub) + ' ₽</div>' +
-      '<div class="price-sec">$' + fmtNum(f.total_usd, 2) + ' · ' + fmtNum(f.total_ton, 2) + ' TON</div>' +
+      '<div class="price-sec">≈ ' + fmtNum(f.total_ton, 2) + ' TON</div>' +
       '<button class="open" data-open="' + esc(it.slug) + '">Смотреть лоты</button>' +
     '</div>';
   }).join('');
@@ -482,7 +480,7 @@ function lotCard(it){
         (md.rarity ? '<span class="rarity">' + esc(md.rarity) + '%</span>' : '') + '</div>' +
       '<div class="lot-sub">фон: ' + esc(bd.name || '—') + (bd.rarity ? ' · ' + esc(bd.rarity) + '%' : '') + '</div>' +
       '<div class="lot-price">' + fmtNum(p.total_rub) + ' ₽</div>' +
-      '<div class="lot-sec">$' + fmtNum(p.total_usd, 2) + ' · ' + fmtNum(p.total_ton, 2) + ' TON</div>' +
+      '<div class="lot-sec">≈ ' + fmtNum(p.total_ton, 2) + ' TON</div>' +
     '</div>' +
     '<button class="buy" data-buy="' + esc(it.id) + '">Купить</button>' +
   '</div>';
@@ -602,7 +600,8 @@ function openLot(it){
       '<div class="attr"><span>Фон</span><b>' + esc(bd.name || '—') + (bd.rarity ? ' · ' + esc(bd.rarity) + '%' : '') + '</b></div>' +
     '</div>' +
     '<div class="breakdown">' +
-      '<div class="total"><span>Итого</span><b>' + fmtNum(p.total_rub) + ' ₽</b></div>' +
+      '<div class="total"><span>Итого</span><div style="text-align:right"><b>' + fmtNum(p.total_rub) + ' ₽</b>' +
+        '<div class="total-sub">≈ ' + fmtNum(p.total_ton, 2) + ' TON</div></div></div>' +
     '</div>' +
     '<button class="btn-primary" id="lotBuy">Купить</button>';
   modal.classList.add('show');
