@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vanormous — кабинет администратора</title>
+<style>
+:root{--bg:#080918;--bg2:#0d0f24;--card:#151731;--card2:#1c1f42;--line:rgba(255,255,255,.08);
+  --text:#eef0ff;--muted:#8b90b8;--accent:#8b5cf6;--accent2:#b69cff;--green:#4ade80;--red:#f87171;--amber:#fbbf24;--blue:#60a5fa}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:radial-gradient(900px 500px at 15% -10%, rgba(139,92,246,.22), transparent 60%),
+  radial-gradient(800px 500px at 100% 0%, rgba(59,130,246,.12), transparent 55%), var(--bg);
+  color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;min-height:100vh}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,select,textarea{font-family:inherit;font-size:14px;background:var(--card2);border:1px solid var(--line);
+  color:var(--text);border-radius:10px;padding:10px 12px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+a{color:var(--accent2)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 16px}
+
+/* login */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.login-card{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px}
+.login-card h1{margin:0 0 6px;font-size:22px}
+.login-card p{margin:0 0 18px;color:var(--muted);font-size:13px}
+.login-card input{width:100%;margin-bottom:12px}
+.login-card .btn{width:100%}
+.err{color:var(--red);font-size:12.5px;min-height:16px;margin-top:8px}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:rgba(8,9,24,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.hrow{display:flex;align-items:center;gap:14px;padding:12px 0;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}
+.logo small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+.logo .ic{color:var(--accent2);font-size:22px}
+.hspace{flex:1}
+.hbtn{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px}
+.hbtn:hover{border-color:var(--accent)}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:0 0 10px;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{white-space:nowrap;padding:8px 14px;border-radius:10px;font-size:13.5px;color:var(--muted);border:1px solid transparent}
+nav.tabs button:hover{color:var(--text)}
+nav.tabs button.on{background:rgba(139,92,246,.22);border-color:rgba(139,92,246,.55);color:#fff;font-weight:600}
+.tab-badge{display:inline-block;margin-left:6px;background:var(--accent);color:#fff;border-radius:20px;
+  padding:0 6px;font-size:11px;font-weight:700;min-width:18px;text-align:center}
+main{padding:18px 0 50px}
+h2{font-size:19px;margin:0 0 4px}
+.sub{color:var(--muted);font-size:12.5px;margin-bottom:14px}
+
+/* cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 15px}
+.stat .lbl{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.stat .val{font-size:22px;font-weight:800;margin-top:5px;letter-spacing:-.3px}
+.stat.green .val{color:var(--green)} .stat.accent .val{color:var(--accent2)}
+.stat.amber .val{color:var(--amber)} .stat.blue .val{color:var(--blue)} .stat.red .val{color:var(--red)}
+
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+.panel h3{margin:0 0 12px;font-size:15px}
+.grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+
+/* chart */
+.chart{display:flex;align-items:flex-end;gap:6px;height:150px;padding-top:10px}
+.chart .bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.chart .b{width:100%;max-width:34px;background:linear-gradient(180deg,#a78bfa,#6d28d9);border-radius:6px 6px 2px 2px;min-height:3px}
+.chart .d{font-size:9.5px;color:var(--muted);white-space:nowrap}
+
+/* tables */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:9px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px;font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.muted{color:var(--muted)}
+.small{font-size:11.5px}
+.b{font-weight:700}
+
+/* badges */
+.badge{display:inline-block;padding:3px 8px;border-radius:8px;font-size:11px;font-weight:700;white-space:nowrap}
+.st-new{background:rgba(251,191,36,.16);color:var(--amber);border:1px solid rgba(251,191,36,.4)}
+.st-paid{background:rgba(96,165,250,.16);color:var(--blue);border:1px solid rgba(96,165,250,.4)}
+.st-work{background:rgba(139,92,246,.2);color:var(--accent2);border:1px solid rgba(139,92,246,.5)}
+.st-done{background:rgba(74,222,128,.14);color:var(--green);border:1px solid rgba(74,222,128,.4)}
+.st-rej{background:rgba(248,113,113,.14);color:var(--red);border:1px solid rgba(248,113,113,.4)}
+
+/* buttons */
+.btn{background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;padding:10px 16px;border-radius:11px;font-size:13.5px;font-weight:600}
+.btn:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.55;cursor:default}
+.btn-sm{padding:6px 10px;font-size:12px;border-radius:8px}
+.btn-ghost{background:var(--card2);border:1px solid var(--line);color:var(--text)}
+.btn-ghost:hover{border-color:var(--accent)}
+.btn-green{background:linear-gradient(135deg,#34d399,#059669)}
+.btn-red{background:linear-gradient(135deg,#f87171,#dc2626)}
+.btn-amber{background:linear-gradient(135deg,#fbbf24,#d97706);color:#1a1300}
+.row-actions{display:flex;flex-wrap:wrap;gap:5px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.toolbar input{flex:1;min-width:180px}
+.toolbar select{min-width:150px}
+
+/* workers */
+.worker-card{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.w-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.w-name{font-size:16px;font-weight:800}
+.w-token{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:rgba(0,0,0,.25);border-radius:10px;
+  padding:8px 10px;margin-bottom:10px;font-size:13px}
+.w-token code{font-family:Consolas,monospace;font-size:14px;color:#d9c9ff;letter-spacing:.5px}
+.w-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+.w-stat{background:rgba(255,255,255,.04);border-radius:10px;padding:8px 10px}
+.w-stat .l{font-size:10.5px;color:var(--muted);text-transform:uppercase}
+.w-stat .v{font-size:15px;font-weight:800;margin-top:2px}
+.w-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.w-controls input[type=number]{width:90px;padding:7px 9px}
+.copied{color:var(--green)}
+
+.form-inline{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
+.form-inline .f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
+.form-inline input{padding:9px 11px;width:180px}
+
+.form-block{display:flex;flex-direction:column;gap:10px;max-width:400px}
+.form-block label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:5px}
+
+/* modal */
+.modal-bg{position:fixed;inset:0;background:rgba(4,5,14,.78);backdrop-filter:blur(4px);z-index:60;
+  display:none;align-items:flex-start;justify-content:center;padding:24px 14px;overflow-y:auto}
+.modal-bg.show{display:flex}
+.modal{width:100%;max-width:600px;background:var(--card);border:1px solid var(--line);border-radius:18px;
+  padding:18px;position:relative;margin:auto}
+.modal .close{position:absolute;right:12px;top:10px;font-size:26px;color:var(--muted);padding:2px 8px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:13px;margin:10px 0}
+.kv .k{color:var(--muted)}
+.kv .v{word-break:break-word}
+
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#26304d;color:#fff;
+  padding:11px 18px;border-radius:12px;font-size:13.5px;opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.empty{padding:26px;text-align:center;color:var(--muted)}
+@media(max-width:600px){
+  .cards{grid-template-columns:repeat(2,1fr)}
+  .stat .val{font-size:18px}
+  .hrow{padding:10px 0}
+  .logo{font-size:16px}
+}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="login-card">
+    <h1>Vanormous — админ</h1>
+    <p>Главный личный кабинет владельца: заявки, выполненные заказы, сотрудники, финансы и настройки.</p>
+    <input id="loginPw" type="password" placeholder="Пароль администратора" autocomplete="current-password">
+    <button class="btn" id="loginBtn">Войти</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+</div>
+
+<div id="app" style="display:none">
+  <header>
+    <div class="wrap">
+      <div class="hrow">
+        <div class="logo"><span class="ic">◆</span><div>Vanormous<small>кабинет администратора</small></div></div>
+        <div class="hspace"></div>
+        <a class="hbtn" href="/" target="_blank" style="text-decoration:none">Витрина ↗</a>
+        <button class="hbtn" id="refreshBtn">Обновить</button>
+        <button class="hbtn" id="logoutBtn">Выйти</button>
+      </div>
+      <nav class="tabs" id="tabs"></nav>
+    </div>
+  </header>
+  <main><div class="wrap" id="content"></div></main>
+</div>
+
+<div class="modal-bg" id="modal"><div class="modal" id="modalBox"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d) => (n === null || n === undefined || isNaN(n)) ? '—' : Number(n).toLocaleString('ru-RU', {maximumFractionDigits: d || 0});
+const rub = n => fmt(n, 0) + ' ₽';
+const ton = n => fmt(n, 2) + ' TON';
+const dt = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
+const dayLabel = s => { if (!s) return ''; const p = String(s).split('-'); return p.length === 3 ? p[2] + '.' + p[1] : s; };
+
+const STATUS_NEW = 'ожидает оплаты', STATUS_PAID = 'оплата подтверждена', STATUS_WORK = 'в работе',
+      STATUS_DONE = 'выполнена', STATUS_REJECT = 'отклонена';
+
+let TOKEN = localStorage.getItem('van_admin_token') || '';
+let TAB = 'overview';
+let WORKERS = [];
+let ORDERS = [];
+let FILTERS = { status: '', worker_id: '', q: '' };
+let DONE_Q = '';
+
+const TABS = [
+  ['overview', 'Обзор'],
+  ['orders', 'Заявки'],
+  ['done', 'Выполненные'],
+  ['workers', 'Сотрудники'],
+  ['finance', 'Финансы'],
+  ['catalog', 'Каталог'],
+  ['settings', 'Настройки'],
+];
+
+function toast(msg){
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function copyText(text){
+  const ok = () => toast('Скопировано');
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(ok, () => fallbackCopy(text, ok));
+  } else fallbackCopy(text, ok);
+}
+function fallbackCopy(text, ok){
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); ok(); } catch(e){}
+  ta.remove();
+}
+
+async function api(url, opts){
+  opts = opts || {};
+  const headers = Object.assign({'Content-Type': 'application/json'}, opts.headers || {});
+  if (TOKEN) headers['X-Admin-Token'] = TOKEN;
+  const r = await fetch(url, Object.assign({}, opts, { headers }));
+  let d = {};
+  try { d = await r.json(); } catch(e){}
+  if (r.status === 401 && url.indexOf('/api/admin/login') === -1){
+    showLogin();
+    throw new Error('Требуется вход администратора');
+  }
+  if (!r.ok || d.ok === false) throw new Error(d.error || ('Ошибка ' + r.status));
+  return d;
+}
+
+function statusBadge(st){
+  const map = {
+    [STATUS_NEW]: ['st-new', 'ожидает оплаты'],
+    [STATUS_PAID]: ['st-paid', 'оплата подтверждена'],
+    [STATUS_WORK]: ['st-work', 'в работе'],
+    [STATUS_DONE]: ['st-done', 'выполнена'],
+    [STATUS_REJECT]: ['st-rej', 'отклонена'],
+  };
+  const v = map[st] || ['st-new', st || '—'];
+  return '<span class="badge ' + v[0] + '">' + esc(v[1]) + '</span>';
+}
+
+function showLogin(){
+  $('app').style.display = 'none';
+  $('login').style.display = 'flex';
+}
+function enterApp(){
+  $('login').style.display = 'none';
+  $('app').style.display = 'block';
+  renderNav();
+  loadTab();
+}
+
+/* ============ НАВИГАЦИЯ ============ */
+function renderNav(badges){
+  badges = badges || {};
+  $('tabs').innerHTML = TABS.map(([id, label]) => {
+    const b = badges[id] ? '<span class="tab-badge">' + badges[id] + '</span>' : '';
+    return '<button data-tab="' + id + '" class="' + (TAB === id ? 'on' : '') + '">' + esc(label) + b + '</button>';
+  }).join('');
+  $('tabs').querySelectorAll('button').forEach(b => {
+    b.onclick = () => { TAB = b.dataset.tab; renderNav(); loadTab(); };
+  });
+}
+
+function loadTab(){
+  const c = $('content');
+  if (TAB === 'overview'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadOverview(); }
+  else if (TAB === 'orders'){ loadOrders(); }
+  else if (TAB === 'done'){ loadDone(); }
+  else if (TAB === 'workers'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadWorkers(); }
+  else if (TAB === 'finance'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadFinance(); }
+  else if (TAB === 'catalog'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadCatalog(); }
+  else if (TAB === 'settings'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadSettings(); }
+}
+
+/* ============ ОБЗОР ============ */
+async function loadOverview(){
+  try {
+    const d = await api('/api/admin/overview');
+    renderNav({ orders: (d.counts.new + d.counts.paid + d.counts.work) || '' });
+    renderOverview(d);
+  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+function renderOverview(d){
+  const c = d.counts, m = d.money;
+  const cards = [
+    ['Всего заявок', c.total, ''],
+    ['Ожидают оплаты', c.new, 'amber'],
+    ['Оплата подтверждена', c.paid, 'blue'],
+    ['В работе', c.work, 'accent'],
+    ['Выполнено', c.done, 'green'],
+    ['Отклонено', c.rejected, 'red'],
+    ['Выручка (выполненные)', rub(m.revenue_done), 'green'],
+    ['Валовая прибыль', rub(m.profit_done), 'accent'],
+    ['Заработок работников', rub(m.worker_fee_done), 'amber'],
+    ['Чистая прибыль владельца', rub(m.net_done), 'green'],
+    ['Средний чек', rub(m.avg_check), ''],
+    ['Сотрудники (активны/всего)', d.workers.active + ' / ' + d.workers.total, ''],
+  ];
+  const maxOrders = Math.max(1, ...d.daily.map(x => x.orders));
+  const chart = d.daily.map(x => {
+    const h = Math.round((x.orders / maxOrders) * 100);
+    return '<div class="bar" title="' + x.date + ': заявок ' + x.orders + ', выполнено ' + x.done + ', выручка ' + rub(x.revenue) + '">' +
+      '<div class="b" style="height:' + Math.max(3, h) + '%"></div>' +
+      '<div class="d">' + dayLabel(x.date) + '</div></div>';
+  }).join('');
+  const recent = (d.recent || []).map(o =>
+    '<tr>' +
+      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div></td>' +
+      '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
+      '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
+      '<td>' + esc(o.contact || '—') + '</td>' +
+      '<td>' + esc(o.worker_name || '—') + '</td>' +
+      '<td>' + statusBadge(o.status) + '</td>' +
+    '</tr>'
+  ).join('');
+  const top = (d.top || []).map((t, i) =>
+    '<tr><td>' + (i + 1) + '</td><td>' + esc(t.item_name) + '</td><td class="num">' + t.count + '</td><td class="num">' + rub(t.revenue) + '</td></tr>'
+  ).join('');
+  $('content').innerHTML =
+    '<h2>Обзор</h2><div class="sub">Курс: TON $' + fmt(d.rates.ton_usd, 3) + ' · USD ' + fmt(d.rates.usd_rub, 2) + ' ₽</div>' +
+    '<div class="cards">' + cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('') + '</div>' +
+    '<div class="grid2">' +
+      '<div class="panel"><h3>Заявки за 14 дней</h3><div class="chart">' + chart + '</div></div>' +
+      '<div class="panel"><h3>Топ товаров</h3><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Товар</th><th class="num">Заявок</th><th class="num">Выручка</th></tr></thead><tbody>' + (top || '<tr><td colspan="4" class="muted">Пока нет данных</td></tr>') + '</tbody></table></div></div>' +
+    '</div>' +
+    '<div class="panel"><h3>Последние заявки</h3><div class="tbl-wrap"><table><thead><tr><th>№</th><th>Товар</th><th class="num">Цена</th><th>Клиент</th><th>Работник</th><th>Статус</th></tr></thead><tbody>' + (recent || '<tr><td colspan="6" class="muted">Заявок пока нет</td></tr>') + '</tbody></table></div></div>';
+}
+
+/* ============ ЗАЯВКИ ============ */
+async function loadWorkersList(){
+  try {
+    const d = await api('/api/admin/workers');
+    WORKERS = d.workers || [];
+  } catch(e){ WORKERS = []; }
+  return WORKERS;
+}
+
+function orderActions(o){
+  const btns = [];
+  if (o.status === STATUS_NEW || o.status === STATUS_PAID){
+    if (o.status === STATUS_NEW) btns.push(['confirm_payment', 'Подтвердить оплату', 'btn-ghost']);
+    btns.push(['start', 'В работу', 'btn-ghost']);
+  }
+  if (o.status === STATUS_NEW || o.status === STATUS_PAID || o.status === STATUS_WORK){
+    btns.push(['done', 'Выполнено', 'btn-green']);
+    btns.push(['reject', 'Отклонить', 'btn-red']);
+  }
+  if (o.status === STATUS_DONE || o.status === STATUS_REJECT){
+    btns.push(['reopen', 'Вернуть в работу', 'btn-ghost']);
+  }
+  const can = btns.length;
+  return (can ? '<div class="row-actions">' + btns.map(b => '<button class="btn btn-sm ' + b[2] + '" data-act="' + b[0] + '" data-oid="' + esc(o.public_id) + '">' + b[1] + '</button>').join('') + '</div>' : '');
+}
+
+function bindOrderActions(root){
+  root.querySelectorAll('[data-act]').forEach(b => {
+    b.onclick = async () => {
+      const oid = b.dataset.oid;
+      const act = b.dataset.act;
+      let note = '';
+      if (act === 'reject'){
+        note = prompt('Причина отклонения заказа ' + oid + ':');
+        if (note === null) return;
+        if (!note.trim()){ toast('Укажите причину'); return; }
+      }
+      b.disabled = true;
+      try {
+        await api('/api/admin/order/update', { method: 'POST', body: JSON.stringify({ order_id: oid, action: act, note }) });
+        toast('Готово');
+        loadTab();
+      } catch(e){ toast(e.message); b.disabled = false; }
+    };
+  });
+  root.querySelectorAll('[data-view]').forEach(b => {
+    b.onclick = () => {
+      const o = ORDERS.find(x => x.public_id === b.dataset.view);
+      if (o) openOrderModal(o);
+    };
+  });
+  root.querySelectorAll('.assign-sel').forEach(s => {
+    s.onchange = async () => {
+      try {
+        await api('/api/admin/order/update', { method: 'POST', body: JSON.stringify({ order_id: s.dataset.oid, action: 'assign', worker_id: s.value || '' }) });
+        toast('Работник назначен');
+        loadTab();
+      } catch(e){ toast(e.message); }
+    };
+  });
+}
+
+function workerSelect(o){
+  let h = '<select class="assign-sel" data-oid="' + esc(o.public_id) + '" title="Назначить работника">' +
+    '<option value="">— не назначен —</option>';
+  WORKERS.forEach(w => {
+    h += '<option value="' + w.id + '"' + (o.worker_id === w.id ? ' selected' : '') + '>' + esc(w.name) + (w.active ? '' : ' (выкл)') + '</option>';
+  });
+  h += '</select>';
+  return h;
+}
+
+function ordersTable(list){
+  if (!list.length) return '<div class="empty">Заявок нет</div>';
+  const rows = list.map(o =>
+    '<tr>' +
+      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + dt(o.created_at) + '</div></td>' +
+      '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
+      '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
+      '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div></td>' +
+      '<td>' + workerSelect(o) + '</td>' +
+      '<td>' + statusBadge(o.status) + '</td>' +
+      '<td><div class="row-actions"><button class="btn btn-sm btn-ghost" data-view="' + esc(o.public_id) + '">Просмотр</button></div>' + orderActions(o) + '</td>' +
+    '</tr>'
+  ).join('');
+  return '<div class="tbl-wrap"><table><thead><tr><th>№</th><th>Товар</th><th class="num">Цена</th><th>Клиент</th><th>Работник</th><th>Статус</th><th>Действия</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+
+async function loadOrders(){
+  const c = $('content');
+  c.innerHTML = '<h2>Заявки</h2><div class="sub">Все заявки клиентов: подтверждение оплаты, назначение работника и статусы</div>' +
+    '<div class="toolbar">' +
+      '<input id="fQ" placeholder="Поиск: №, товар, клиент, модель…" value="' + esc(FILTERS.q) + '">' +
+      '<select id="fStatus">' +
+        '<option value="">Все статусы</option>' +
+        '<option value="active">Активные</option>' +
+        '<option value="ожидает оплаты">Ожидает оплаты</option>' +
+        '<option value="оплата подтверждена">Оплата подтверждена</option>' +
+        '<option value="в работе">В работе</option>' +
+        '<option value="выполнена">Выполнена</option>' +
+        '<option value="отклонена">Отклонена</option>' +
+      '</select>' +
+      '<select id="fWorker"><option value="">Все работники</option><option value="none">Без работника</option></select>' +
+    '</div><div id="ordersBox"><div class="empty">Загружаю…</div></div>';
+  await loadWorkersList();
+  $('fStatus').value = FILTERS.status;
+  const fw = $('fWorker');
+  WORKERS.forEach(w => { const op = document.createElement('option'); op.value = w.id; op.textContent = w.name + (w.active ? '' : ' (выкл)'); fw.appendChild(op); });
+  fw.value = FILTERS.worker_id;
+  $('fQ').oninput = () => { FILTERS.q = $('fQ').value; fetchOrders(); };
+  $('fStatus').onchange = () => { FILTERS.status = $('fStatus').value; fetchOrders(); };
+  $('fWorker').onchange = () => { FILTERS.worker_id = $('fWorker').value; fetchOrders(); };
+  fetchOrders();
+}
+async function fetchOrders(){
+  try {
+    const params = new URLSearchParams();
+    if (FILTERS.status) params.set('status', FILTERS.status);
+    if (FILTERS.worker_id) params.set('worker_id', FILTERS.worker_id);
+    if (FILTERS.q) params.set('q', FILTERS.q);
+    const d = await api('/api/admin/orders?' + params.toString());
+    ORDERS = d.orders || [];
+    const box = $('ordersBox');
+    if (!box) return;
+    box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Найдено: ' + ORDERS.length + '</div>' + ordersTable(ORDERS);
+    bindOrderActions(box);
+  } catch(e){ const box = $('ordersBox'); if (box) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+
+/* ============ ВЫПОЛНЕННЫЕ ============ */
+async function loadDone(){
+  const c = $('content');
+  c.innerHTML = '<h2>Выполненные заявки</h2><div class="sub">Завершённые заказы: выручка, прибыль и заработок работников</div>' +
+    '<div class="toolbar"><input id="doneQ" placeholder="Поиск: №, товар, клиент, работник…" value="' + esc(DONE_Q) + '"></div>' +
+    '<div id="doneBox"><div class="empty">Загружаю…</div></div>';
+  $('doneQ').oninput = () => { DONE_Q = $('doneQ').value; fetchDone(); };
+  fetchDone();
+}
+async function fetchDone(){
+  try {
+    const d = await api('/api/admin/orders?status=' + encodeURIComponent(STATUS_DONE));
+    let list = d.orders || [];
+    const q = DONE_Q.trim().toLowerCase();
+    if (q) list = list.filter(o => (String(o.public_id) + ' ' + (o.item_name || '') + ' ' + (o.contact || '') + ' ' + (o.worker_name || '') + ' ' + (o.model || '')).toLowerCase().includes(q));
+    ORDERS = list;
+    const sumRev = list.reduce((s, o) => s + Number(o.price_rub || 0), 0);
+    const sumProfit = list.reduce((s, o) => s + Number(o.profit_rub || 0), 0);
+    const sumFee = list.reduce((s, o) => s + Number(o.worker_fee_rub || 0), 0);
+    const rows = list.map(o =>
+      '<tr>' +
+        '<td>' + dt(o.completed_at) + '</td>' +
+        '<td><b>' + esc(o.public_id) + '</b></td>' +
+        '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
+        '<td>' + esc(o.contact || '—') + '</td>' +
+        '<td>' + esc(o.worker_name || '—') + '</td>' +
+        '<td class="num">' + rub(o.price_rub) + '</td>' +
+        '<td class="num">' + rub(o.profit_rub) + '</td>' +
+        '<td class="num">' + rub(o.worker_fee_rub) + '</td>' +
+        '<td><button class="btn btn-sm btn-ghost" data-view="' + esc(o.public_id) + '">Просмотр</button></td>' +
+      '</tr>'
+    ).join('');
+    $('doneBox').innerHTML =
+      '<div class="cards">' +
+        '<div class="stat green"><div class="lbl">Выполнено заказов</div><div class="val">' + list.length + '</div></div>' +
+        '<div class="stat green"><div class="lbl">Сумма заказов</div><div class="val">' + rub(sumRev) + '</div></div>' +
+        '<div class="stat accent"><div class="lbl">Прибыль</div><div class="val">' + rub(sumProfit) + '</div></div>' +
+        '<div class="stat amber"><div class="lbl">Заработок работников</div><div class="val">' + rub(sumFee) + '</div></div>' +
+      '</div>' +
+      (list.length
+        ? '<div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>№</th><th>Товар</th><th>Клиент</th><th>Работник</th><th class="num">Цена</th><th class="num">Прибыль</th><th class="num">Заработок</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        : '<div class="empty">Выполненных заявок пока нет</div>');
+    bindOrderActions($('doneBox'));
+  } catch(e){ $('doneBox').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+
+/* ============ СОТРУДНИКИ ============ */
+async function loadWorkers(){
+  await loadWorkersList();
+  const c = $('content');
+  const cards = WORKERS.map(w =>
+    '<div class="worker-card" data-wid="' + w.id + '">' +
+      '<div class="w-head">' +
+        '<div class="w-name">' + esc(w.name) + '</div>' +
+        (w.active ? '<span class="badge st-done">активен</span>' : '<span class="badge st-rej">отключён</span>') +
+        '<div class="hspace" style="flex:1"></div>' +
+        '<button class="btn btn-sm btn-ghost" data-woff="' + (w.active ? 1 : 0) + '" data-wid="' + w.id + '">' + (w.active ? 'Отключить' : 'Включить') + '</button>' +
+      '</div>' +
+      '<div class="w-token">' +
+        '<span class="muted small">Токен:</span><code>' + esc(w.token) + '</code>' +
+        '<button class="btn btn-sm btn-ghost" data-copy-token="' + esc(w.token) + '">Копировать</button>' +
+        '<button class="btn btn-sm btn-ghost" data-copy-link="' + esc(location.origin + '/token/' + w.token) + '">Копировать ссылку входа</button>' +
+        '<a class="btn btn-sm btn-ghost" href="/token/' + encodeURIComponent(w.token) + '" target="_blank" style="text-decoration:none">Открыть кабинет ↗</a>' +
+        '<button class="btn btn-sm btn-ghost" data-regen="' + w.id + '">Новый токен</button>' +
+      '</div>' +
+      '<div class="w-stats">' +
+        '<div class="w-stat"><div class="l">Всего заявок</div><div class="v">' + w.orders_total + '</div></div>' +
+        '<div class="w-stat"><div class="l">В работе</div><div class="v">' + w.active_count + '</div></div>' +
+        '<div class="w-stat"><div class="l">Выполнено</div><div class="v">' + w.done_count + '</div></div>' +
+        '<div class="w-stat"><div class="l">Выручка</div><div class="v">' + rub(w.revenue_done) + '</div></div>' +
+        '<div class="w-stat"><div class="l">Заработано</div><div class="v" style="color:var(--green)">' + rub(w.earned) + '</div></div>' +
+      '</div>' +
+      '<div class="w-controls">' +
+        '<span class="muted small">Доля от прибыли:</span>' +
+        '<input type="number" min="0" max="100" step="1" value="' + fmt(w.share_pct, 1) + '" data-share-input="' + w.id + '">' +
+        '<span class="muted small">%</span>' +
+        '<button class="btn btn-sm btn-ghost" data-save-share="' + w.id + '">Сохранить</button>' +
+        '<span class="muted small">создан ' + dt(w.created_at) + '</span>' +
+      '</div>' +
+    '</div>'
+  ).join('');
+  c.innerHTML =
+    '<h2>Сотрудники и токены</h2><div class="sub">Каждый работник входит в свой кабинет по персональному токену. Заявки распределяются активным работникам автоматически (наименее загруженному), можно переназначить в «Заявках».</div>' +
+    '<div class="panel">' +
+      '<h3>Добавить работника</h3>' +
+      '<div class="form-inline">' +
+        '<div class="f"><span>Имя работника</span><input id="nwName" placeholder="Например, Иван"></div>' +
+        '<div class="f"><span>Доля от прибыли, %</span><input id="nwShare" type="number" min="0" max="100" step="1" value="30"></div>' +
+        '<button class="btn" id="nwCreate">Создать токен</button>' +
+      '</div>' +
+    '</div>' +
+    (cards || '<div class="empty">Работников пока нет — создайте первого</div>');
+
+  $('nwCreate').onclick = async () => {
+    const name = $('nwName').value.trim();
+    if (!name){ toast('Укажите имя работника'); return; }
+    $('nwCreate').disabled = true;
+    try {
+      const d = await api('/api/admin/workers/create', { method: 'POST', body: JSON.stringify({ name, share_pct: $('nwShare').value }) });
+      toast('Работник создан. Токен: ' + d.worker.token);
+      loadWorkers();
+    } catch(e){ toast(e.message); $('nwCreate').disabled = false; }
+  };
+  c.querySelectorAll('[data-copy-token]').forEach(b => b.onclick = () => copyText(b.dataset.copyToken));
+  c.querySelectorAll('[data-copy-link]').forEach(b => b.onclick = () => copyText(b.dataset.copyLink));
+  c.querySelectorAll('[data-woff]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api('/api/admin/workers/update', { method: 'POST', body: JSON.stringify({ id: +b.dataset.wid, active: b.dataset.woff === '1' ? false : true }) });
+      toast('Сохранено'); loadWorkers();
+    } catch(e){ toast(e.message); b.disabled = false; }
+  });
+  c.querySelectorAll('[data-regen]').forEach(b => b.onclick = async () => {
+    if (!confirm('Сгенерировать новый токен? Старый перестанет работать.')) return;
+    try {
+      const d = await api('/api/admin/workers/update', { method: 'POST', body: JSON.stringify({ id: +b.dataset.regen, regenerate_token: true }) });
+      toast('Новый токен: ' + d.worker.token); loadWorkers();
+    } catch(e){ toast(e.message); }
+  });
+  c.querySelectorAll('[data-save-share]').forEach(b => b.onclick = async () => {
+    const wid = b.dataset.saveShare;
+    const inp = c.querySelector('[data-share-input="' + wid + '"]');
+    try {
+      await api('/api/admin/workers/update', { method: 'POST', body: JSON.stringify({ id: +wid, share_pct: inp.value }) });
+      toast('Доля сохранена'); loadWorkers();
+    } catch(e){ toast(e.message); }
+  });
+}
+
+/* ============ ФИНАНСЫ ============ */
+async function loadFinance(){
+  try {
+    const d = await api('/api/admin/finance');
+    const t = d.totals;
+    const cards = [
+      ['Выручка (выполненные)', rub(t.revenue), 'green'],
+      ['Себестоимость', rub(t.cost), ''],
+      ['Валовая прибыль', rub(t.profit), 'accent'],
+      ['Заработок работников', rub(t.worker_fees), 'amber'],
+      ['Чистая прибыль владельца', rub(t.net), 'green'],
+      ['Выполнено заказов', t.done_count, ''],
+    ];
+    const byWorker = (d.by_worker || []).map(w =>
+      '<tr><td><b>' + esc(w.name) + '</b></td><td class="num">' + fmt(w.share_pct, 1) + '%</td><td class="num">' + w.done + '</td>' +
+      '<td class="num">' + rub(w.revenue) + '</td><td class="num">' + rub(w.profit) + '</td><td class="num" style="color:var(--green)">' + rub(w.earned) + '</td></tr>'
+    ).join('');
+    const days = (d.daily || []).slice().reverse().map(x =>
+      '<tr><td>' + dt(x.date) + '</td><td class="num">' + x.done + '</td><td class="num">' + rub(x.revenue) + '</td><td class="num">' + rub(x.profit) + '</td><td class="num">' + rub(x.earned) + '</td></tr>'
+    ).join('');
+    $('content').innerHTML =
+      '<h2>Финансы</h2><div class="sub">Выручка, прибыль и заработок считаются по выполненным заявкам</div>' +
+      '<div class="cards">' + cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('') + '</div>' +
+      '<div class="panel"><h3>По сотрудникам</h3><div class="tbl-wrap"><table><thead><tr><th>Сотрудник</th><th class="num">Доля</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработал</th></tr></thead><tbody>' + (byWorker || '<tr><td colspan="6" class="muted">Нет данных</td></tr>') + '</tbody></table></div></div>' +
+      '<div class="panel"><h3>По дням (14 дней)</h3><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработок</th></tr></thead><tbody>' + (days || '') + '</tbody></table></div></div>';
+  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+
+/* ============ КАТАЛОГ ============ */
+async function loadCatalog(){
+  try {
+    const r = await fetch('/api/catalog', {cache: 'no-store'});
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Ошибка');
+    const items = d.items || [];
+    const rows = items.map(c =>
+      '<tr><td>' + c.rank + '</td><td><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.slug) + '</div></td>' +
+      '<td class="num">' + ton(c.floor_ton) + '</td>' +
+      '<td class="num">' + (c.fees ? rub(c.fees.total_rub) : '—') + '</td>' +
+      '<td class="num">' + (c.fees ? ton(c.fees.total_ton) : '—') + '</td>' +
+      '<td class="num">' + fmt(c.volume_24h, 1) + ' TON</td>' +
+      '<td class="num">' + fmt(c.sales_count) + '</td></tr>'
+    ).join('');
+    $('content').innerHTML =
+      '<h2>Каталог</h2><div class="sub">Коллекции на витрине: ' + items.length + ' · курсы TON $' + fmt(d.rates.ton_usd, 3) + ' / USD ' + fmt(d.rates.usd_rub, 2) + ' ₽ · комиссии: магазин ' + d.fees_cfg.shop + '% · трейдер ' + d.fees_cfg.trader + '% · вывод ' + d.fees_cfg.withdraw + '%</div>' +
+      '<div class="toolbar"><a class="btn btn-sm btn-ghost" href="/" target="_blank" style="text-decoration:none">Открыть витрину ↗</a></div>' +
+      '<div class="panel"><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Коллекция</th><th class="num">Floor</th><th class="num">Цена от ₽</th><th class="num">Цена от TON</th><th class="num">Объём 24ч</th><th class="num">Продаж</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+  } catch(e){ $('content').innerHTML = '<div class="empty">Не удалось загрузить каталог: ' + esc(e.message) + '</div>'; }
+}
+
+/* ============ НАСТРОЙКИ ============ */
+async function loadSettings(){
+  try {
+    const s = await api('/api/admin/settings');
+    const req = s.requisites;
+    $('content').innerHTML =
+      '<h2>Настройки</h2><div class="sub">Реквизиты оплаты, комиссии, доля работников и пароль администратора</div>' +
+      '<div class="grid2">' +
+        '<div class="panel"><h3>Реквизиты оплаты клиентам</h3>' +
+          '<div class="kv">' +
+            '<div class="k">СБП номер</div><div class="v"><b>' + esc(req.sbp_phone) + '</b> <button class="btn btn-sm btn-ghost" id="cpPhone">Копировать</button></div>' +
+            '<div class="k">Банк</div><div class="v">' + esc(req.sbp_bank) + '</div>' +
+            '<div class="k">Получатель</div><div class="v">' + esc(req.sbp_recipient) + '</div>' +
+            '<div class="k">TON-кошелёк</div><div class="v">' + esc(req.ton_wallet) + ' <button class="btn btn-sm btn-ghost" id="cpTon">Копировать</button></div>' +
+          '</div>' +
+          '<div class="muted small">Реквизиты заданы в коде server.py и показываются клиенту после оформления заказа.</div>' +
+        '</div>' +
+        '<div class="panel"><h3>Комиссии (наценка к цене)</h3>' +
+          '<div class="kv">' +
+            '<div class="k">Магазин</div><div class="v">' + s.fees.shop + '%</div>' +
+            '<div class="k">Трейдер</div><div class="v">' + s.fees.trader + '%</div>' +
+            '<div class="k">Вывод</div><div class="v">' + s.fees.withdraw + '%</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="panel"><h3>Работники</h3>' +
+        '<div class="form-block"><label>Доля работника от прибыли по умолчанию, %' +
+        '<input id="stShare" type="number" min="0" max="100" step="1" value="' + fmt(s.worker_default_share, 1) + '"></label>' +
+        '<button class="btn btn-sm" id="stSaveShare" style="align-self:flex-start">Сохранить</button></div>' +
+        '<div class="muted small" style="margin-top:8px">Доля применяется к прибыли заказа (цена − себестоимость) в момент выполнения заказа. Индивидуальную долю можно задать в разделе «Сотрудники».</div>' +
+      '</div>' +
+      '<div class="panel"><h3>Пароль администратора</h3>' +
+        (s.admin_password_env ? '<div class="muted small">Пароль задан через переменную окружения ADMIN_PASSWORD на сервере — смена здесь недоступна.</div>' :
+        '<div class="form-block">' +
+          '<label>Текущий пароль<input id="pwCur" type="password" autocomplete="current-password"></label>' +
+          '<label>Новый пароль<input id="pwNew" type="password" autocomplete="new-password"></label>' +
+          '<button class="btn btn-sm" id="pwSave" style="align-self:flex-start">Сменить пароль</button>' +
+        '</div>') +
+      '</div>' +
+      '<div class="panel"><h3>Страницы</h3>' +
+        '<div class="kv">' +
+          '<div class="k">Витрина</div><div class="v"><a href="/" target="_blank">/</a></div>' +
+          '<div class="k">Админ-панель</div><div class="v">/admin</div>' +
+          '<div class="k">Кабинет работника</div><div class="v">/token (или персональная ссылка /token/ТОКЕН)</div>' +
+        '</div>' +
+      '</div>';
+    $('cpPhone').onclick = () => copyText(req.sbp_phone);
+    $('cpTon').onclick = () => copyText(req.ton_wallet);
+    $('stSaveShare').onclick = async () => {
+      try {
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ worker_default_share: $('stShare').value }) });
+        toast('Сохранено');
+      } catch(e){ toast(e.message); }
+    };
+    const pwSave = $('pwSave');
+    if (pwSave) pwSave.onclick = async () => {
+      try {
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ current_password: $('pwCur').value, new_password: $('pwNew').value }) });
+        toast('Пароль изменён');
+        $('pwCur').value = ''; $('pwNew').value = '';
+      } catch(e){ toast(e.message); }
+    };
+  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+
+/* ============ ПРОСМОТР ЗАКАЗА ============ */
+function openOrderModal(o){
+  const rows = [
+    ['Номер', o.public_id],
+    ['Статус', null, statusBadge(o.status)],
+    ['Товар', o.item_name],
+    ['Модель', o.model || '—'],
+    ['Номер подарка', o.serial ? '#' + o.serial : '—'],
+    ['Коллекция (slug)', o.slug || '—'],
+    ['Цена клиенту', rub(o.price_rub) + ' · ' + ton(o.price_ton)],
+    ['Себестоимость', rub(o.base_rub)],
+    ['Прибыль заказа', rub(o.profit_rub)],
+    ['Заработок работника', rub(o.worker_fee_rub)],
+    ['Клиент (контакт)', o.contact || '—'],
+    ['Способ оплаты', (o.method || '—') + ' · ' + (o.currency || '')],
+    ['Работник', o.worker_name || '— не назначен —'],
+    ['Комментарий клиента', o.comment || '—'],
+    ['Причина отклонения', o.rejected_reason || '—'],
+    ['Создан', dt(o.created_at)],
+    ['Взят в работу', dt(o.taken_at)],
+    ['Выполнен', dt(o.completed_at)],
+    ['Обновлён', dt(o.updated_at)],
+  ];
+  const html = rows.map(r => '<div class="k">' + esc(r[0]) + '</div><div class="v">' + (r[2] !== undefined ? r[2] : esc(r[1] == null ? '—' : r[1])) + '</div>').join('');
+  $('modalBox').innerHTML = '<button class="close" id="mClose">×</button><h2 style="padding-right:30px">Заявка ' + esc(o.public_id) + '</h2>' +
+    '<div class="kv">' + html + '</div>' +
+    '<div style="margin-top:14px" id="modalActions">' + orderActions(o) + '</div>';
+  $('modal').classList.add('show');
+  $('mClose').onclick = closeModal;
+  $('modal').onclick = (e) => { if (e.target === $('modal')) closeModal(); };
+  bindOrderActions($('modalActions'));
+}
+function closeModal(){ $('modal').classList.remove('show'); }
+
+/* ============ ЗАПУСК ============ */
+$('loginBtn').onclick = async () => {
+  const pw = $('loginPw').value.trim();
+  if (!pw){ $('loginErr').textContent = 'Введите пароль'; return; }
+  $('loginBtn').disabled = true;
+  $('loginErr').textContent = '';
+  try {
+    const r = await fetch('/api/admin/login', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ password: pw }) });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || 'Ошибка входа');
+    TOKEN = d.token;
+    localStorage.setItem('van_admin_token', TOKEN);
+    $('loginPw').value = '';
+    enterApp();
+  } catch(e){ $('loginErr').textContent = e.message; }
+  $('loginBtn').disabled = false;
+};
+$('loginPw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logoutBtn').onclick = async () => {
+  try { await api('/api/admin/logout', { method: 'POST' }); } catch(e){}
+  TOKEN = ''; localStorage.removeItem('van_admin_token'); showLogin();
+};
+$('refreshBtn').onclick = () => loadTab();
+
+(async function init(){
+  if (!TOKEN){ showLogin(); return; }
+  try {
+    await api('/api/admin/overview');
+    enterApp();
+  } catch(e){ showLogin(); }
+})();
+
+setInterval(() => {
+  const appVisible = $('app').style.display !== 'none';
+  if (!appVisible || document.hidden) return;
+  const ae = document.activeElement;
+  if (ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) return;
+  if ($('modal').classList.contains('show')) return;
+  if (['overview', 'orders', 'done', 'workers', 'finance'].includes(TAB)) loadTab();
+}, 10000);
+</script>
+</body>
+</html>

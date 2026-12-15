@@ -1,13 +1,15 @@
+import hashlib
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -30,6 +32,16 @@ SBP_PHONE = "+7 928 842 4272"        # СБП, строго Т-Банк
 SBP_BANK = "Т-Банк"
 SBP_RECIPIENT = "Максим.М."
 TON_WALLET = "UQB1MdYPbFEvZhB5Ib2-qPgYr7mCOhhQiUv_q6_4pxJICYdh"
+
+# Статусы заказа
+STATUS_NEW = "ожидает оплаты"
+STATUS_PAID = "оплата подтверждена"
+STATUS_WORK = "в работе"
+STATUS_DONE = "выполнена"
+STATUS_REJECT = "отклонена"
+ACTIVE_STATUSES = (STATUS_NEW, STATUS_PAID, STATUS_WORK)
+DEFAULT_WORKER_SHARE = 30.0
+ADMIN_SESSION_DAYS = 7
 
 app = Flask(__name__, static_folder=None)
 
@@ -220,6 +232,23 @@ def index():
     return send_from_directory(STATIC_DIR, "index.html")
 
 
+@app.get("/admin")
+@app.get("/admin/")
+def admin_page():
+    return send_from_directory(STATIC_DIR, "admin.html")
+
+
+@app.get("/token")
+@app.get("/token/")
+def token_page():
+    return send_from_directory(STATIC_DIR, "token.html")
+
+
+@app.get("/token/<worker_token>")
+def token_page_with_token(worker_token):
+    return send_from_directory(STATIC_DIR, "token.html")
+
+
 @app.get("/static/<path:path>")
 def static_files(path):
     return send_from_directory(STATIC_DIR, path)
@@ -375,11 +404,177 @@ def init_db():
         )
     """)
     cols = {r[1] for r in db.execute("PRAGMA table_info(orders)").fetchall()}
-    for col, typ in [("serial", "TEXT"), ("base_ton", "REAL")]:
+    extra_cols = [
+        ("serial", "TEXT"), ("base_ton", "REAL"), ("worker_id", "INTEGER"),
+        ("base_rub", "REAL"), ("profit_rub", "REAL"), ("worker_fee_rub", "REAL"),
+        ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
+        ("updated_at", "TEXT"),
+    ]
+    for col, typ in extra_cols:
         if col not in cols:
             db.execute(f"ALTER TABLE orders ADD COLUMN {col} {typ}")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS workers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            token TEXT UNIQUE NOT NULL,
+            share_pct REAL DEFAULT 30,
+            active INTEGER DEFAULT 1,
+            created_at TEXT
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS order_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER,
+            at TEXT,
+            actor TEXT,
+            action TEXT,
+            from_status TEXT,
+            to_status TEXT,
+            note TEXT
+        )
+    """)
+    db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS admin_sessions (
+            token TEXT PRIMARY KEY,
+            created_at TEXT,
+            expires_at TEXT
+        )
+    """)
     db.commit()
     db.close()
+
+
+def get_setting(key, default=None):
+    db = get_db()
+    row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    db.close()
+    return row["value"] if row else default
+
+
+def set_setting(key, value):
+    db = get_db()
+    db.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+               (key, str(value)))
+    db.commit()
+    db.close()
+
+
+def _hash_pw(pw):
+    return hashlib.sha256(("vanormous::" + pw).encode("utf-8")).hexdigest()
+
+
+def _admin_password_ok(pw):
+    env_pw = os.environ.get("ADMIN_PASSWORD")
+    if env_pw:
+        return pw == env_pw
+    stored = get_setting("admin_password_hash") or _hash_pw("admin123")
+    return _hash_pw(pw) == stored
+
+
+def _admin_token():
+    return request.headers.get("X-Admin-Token") or request.cookies.get("admin_session") or ""
+
+
+def _admin_check():
+    t = _admin_token()
+    if not t:
+        return None
+    db = get_db()
+    row = db.execute("SELECT expires_at FROM admin_sessions WHERE token=?", (t,)).fetchone()
+    db.close()
+    if not row:
+        return None
+    try:
+        if datetime.fromisoformat(row["expires_at"]) <= datetime.now():
+            return None
+    except Exception:
+        return None
+    return t
+
+
+def _admin_guard():
+    if _admin_check():
+        return None
+    return jsonify({"ok": False, "error": "Требуется вход администратора"}), 401
+
+
+def _worker_check():
+    t = (request.headers.get("X-Worker-Token") or request.args.get("token") or "").strip()
+    if not t:
+        return None
+    db = get_db()
+    row = db.execute("SELECT * FROM workers WHERE token=?", (t,)).fetchone()
+    db.close()
+    if not row or not row["active"]:
+        return None
+    return row
+
+
+def _worker_guard():
+    if _worker_check():
+        return None
+    return jsonify({"ok": False, "error": "Неверный или неактивный токен"}), 401
+
+
+def _worker_public(w):
+    return {"id": w["id"], "name": w["name"], "share_pct": w["share_pct"],
+            "active": bool(w["active"]), "token": w["token"]}
+
+
+def _pick_worker(db):
+    row = db.execute(
+        "SELECT w.id, (SELECT COUNT(*) FROM orders o WHERE o.worker_id=w.id AND o.status IN (?,?,?)) AS load "
+        "FROM workers w WHERE w.active=1 ORDER BY load ASC, w.id ASC LIMIT 1",
+        ACTIVE_STATUSES,
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def _log_event(db, order_id, actor, action, from_status, to_status, note=""):
+    db.execute(
+        "INSERT INTO order_events (order_id, at, actor, action, from_status, to_status, note) VALUES (?,?,?,?,?,?,?)",
+        (order_id, datetime.now().isoformat(timespec="seconds"), actor, action, from_status or "",
+         to_status or "", note or ""),
+    )
+
+
+def _order_by_public(db, public_id):
+    return db.execute("SELECT * FROM orders WHERE public_id=?", (public_id,)).fetchone()
+
+
+def _apply_status(db, order, new_status, actor, note=""):
+    old = order["status"] or ""
+    now = datetime.now().isoformat(timespec="seconds")
+    if new_status == STATUS_DONE:
+        fee = 0.0
+        if order["worker_id"]:
+            w = db.execute("SELECT share_pct FROM workers WHERE id=?", (order["worker_id"],)).fetchone()
+            pct = float(w["share_pct"]) if w else DEFAULT_WORKER_SHARE
+            fee = round(max(float(order["profit_rub"] or 0), 0.0) * pct / 100.0, 2)
+        db.execute("UPDATE orders SET status=?, completed_at=?, worker_fee_rub=?, updated_at=? WHERE id=?",
+                   (new_status, now, fee, now, order["id"]))
+    elif new_status == STATUS_WORK:
+        taken = order["taken_at"] or now
+        db.execute("UPDATE orders SET status=?, taken_at=?, updated_at=? WHERE id=?",
+                   (new_status, taken, now, order["id"]))
+    elif new_status == STATUS_REJECT:
+        db.execute("UPDATE orders SET status=?, rejected_reason=?, updated_at=? WHERE id=?",
+                   (new_status, (note or "")[:500], now, order["id"]))
+    else:
+        db.execute("UPDATE orders SET status=?, updated_at=? WHERE id=?", (new_status, now, order["id"]))
+    _log_event(db, order["id"], actor, "status", old, new_status, note)
+
+
+def _order_json(row):
+    d = dict(row)
+    d["order_id"] = d.get("public_id")
+    d["worker_fee_rub"] = round(float(d.get("worker_fee_rub") or 0), 2)
+    d["profit_rub"] = round(float(d.get("profit_rub") or 0), 2)
+    d["base_rub"] = round(float(d.get("base_rub") or 0), 2)
+    return d
 
 
 @app.post("/api/order")
@@ -437,21 +632,29 @@ def api_order():
                    "с вами свяжутся по указанному контакту.")
 
     db = get_db()
+    r = rates()
+    ton_rub = r["ton_usd"] * r["usd_rub"]
+    base_rub = round(base_ton * ton_rub, 2) if base_ton else round(price_rub / 1.0, 2)
+    profit_rub = round(price_rub - base_rub, 2) if price_rub else 0.0
+    worker_id = _pick_worker(db)
+    now = datetime.now().isoformat(timespec="seconds")
     cur = db.execute(
-        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (datetime.now().isoformat(timespec="seconds"), slug, name, model, serial, base_ton,
-         price_ton, price_usd, price_rub, currency, contact, method, comment, "ожидает оплаты"),
+        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (now, slug, name, model, serial, base_ton,
+         price_ton, price_usd, price_rub, currency, contact, method, comment, STATUS_NEW,
+         worker_id, base_rub, profit_rub, 0.0, now),
     )
     oid = cur.lastrowid
     public_id = f"VN-{1000 + oid}"
     db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
+    _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен")
     db.commit()
     db.close()
     return jsonify({
         "ok": True,
         "order_id": public_id,
-        "status": "ожидает оплаты",
+        "status": STATUS_NEW,
         "method": method,
         "currency": currency,
         "payment": payment,
@@ -466,17 +669,18 @@ def api_order_confirm():
     if not order_id:
         return jsonify({"ok": False, "error": "Не указан номер заказа"}), 400
     db = get_db()
-    row = db.execute("SELECT id, status FROM orders WHERE public_id=?", (order_id,)).fetchone()
+    row = _order_by_public(db, order_id)
     if not row:
         db.close()
         return jsonify({"ok": False, "error": "Заказ не найден"}), 404
-    db.execute("UPDATE orders SET status=? WHERE id=?", ("оплата подтверждена", row["id"]))
+    if row["status"] not in (STATUS_PAID, STATUS_WORK, STATUS_DONE):
+        _apply_status(db, row, STATUS_PAID, "Клиент", "Клиент нажал «Подтвердить оплату»")
     db.commit()
     db.close()
     return jsonify({
         "ok": True,
         "order_id": order_id,
-        "status": "оплата подтверждена",
+        "status": STATUS_PAID,
         "message": "Спасибо! Мы проверим поступление средств и свяжемся с вами по указанному контакту.",
     })
 
@@ -487,6 +691,516 @@ def api_orders():
     rows = db.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 50").fetchall()
     db.close()
     return jsonify({"ok": True, "orders": [dict(r) for r in rows]})
+
+
+# ================== АДМИН-ПАНЕЛЬ ==================
+
+@app.post("/api/admin/login")
+def api_admin_login():
+    data = request.get_json(force=True, silent=True) or {}
+    pw = (data.get("password") or "").strip()
+    if not _admin_password_ok(pw):
+        return jsonify({"ok": False, "error": "Неверный пароль"}), 401
+    token = secrets.token_urlsafe(24)
+    now = datetime.now()
+    db = get_db()
+    db.execute("INSERT INTO admin_sessions (token, created_at, expires_at) VALUES (?,?,?)",
+               (token, now.isoformat(timespec="seconds"),
+                (now + timedelta(days=ADMIN_SESSION_DAYS)).isoformat(timespec="seconds")))
+    db.commit()
+    db.close()
+    resp = jsonify({"ok": True, "token": token})
+    resp.set_cookie("admin_session", token, httponly=True, samesite="Lax", max_age=ADMIN_SESSION_DAYS * 86400)
+    return resp
+
+
+@app.post("/api/admin/logout")
+def api_admin_logout():
+    t = _admin_token()
+    if t:
+        db = get_db()
+        db.execute("DELETE FROM admin_sessions WHERE token=?", (t,))
+        db.commit()
+        db.close()
+    resp = jsonify({"ok": True})
+    resp.delete_cookie("admin_session")
+    return resp
+
+
+@app.get("/api/admin/overview")
+def api_admin_overview():
+    g = _admin_guard()
+    if g:
+        return g
+    db = get_db()
+    orders = db.execute("SELECT * FROM orders ORDER BY id DESC").fetchall()
+    workers = db.execute("SELECT * FROM workers").fetchall()
+    recent_rows = db.execute(
+        "SELECT o.*, w.name AS worker_name FROM orders o LEFT JOIN workers w ON w.id=o.worker_id "
+        "ORDER BY o.id DESC LIMIT 8"
+    ).fetchall()
+    db.close()
+    counts = {STATUS_NEW: 0, STATUS_PAID: 0, STATUS_WORK: 0, STATUS_DONE: 0, STATUS_REJECT: 0}
+    revenue_done = profit_done = worker_fee_done = revenue_all = 0.0
+    active_assigned = 0
+    for o in orders:
+        st = o["status"] or STATUS_NEW
+        counts[st] = counts.get(st, 0) + 1
+        if st == STATUS_DONE:
+            revenue_done += float(o["price_rub"] or 0)
+            profit_done += float(o["profit_rub"] or 0)
+            worker_fee_done += float(o["worker_fee_rub"] or 0)
+        if st != STATUS_REJECT:
+            revenue_all += float(o["price_rub"] or 0)
+        if st in ACTIVE_STATUSES and o["worker_id"]:
+            active_assigned += 1
+    days = {}
+    for i in range(13, -1, -1):
+        d = (datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d")
+        days[d] = {"date": d, "orders": 0, "done": 0, "revenue": 0.0, "profit": 0.0}
+    for o in orders:
+        day = (o["created_at"] or "")[:10]
+        if day in days:
+            days[day]["orders"] += 1
+            if o["status"] == STATUS_DONE:
+                days[day]["done"] += 1
+                days[day]["revenue"] += float(o["price_rub"] or 0)
+                days[day]["profit"] += float(o["profit_rub"] or 0)
+    top = {}
+    for o in orders:
+        key = o["item_name"] or "—"
+        t = top.setdefault(key, {"item_name": key, "count": 0, "revenue": 0.0})
+        t["count"] += 1
+        if o["status"] == STATUS_DONE:
+            t["revenue"] += float(o["price_rub"] or 0)
+    top_list = sorted(top.values(), key=lambda x: (-x["count"], -x["revenue"]))[:5]
+    non_rejected = sum(v for k, v in counts.items() if k != STATUS_REJECT)
+    return jsonify({
+        "ok": True,
+        "counts": {"total": len(orders), "new": counts.get(STATUS_NEW, 0), "paid": counts.get(STATUS_PAID, 0),
+                   "work": counts.get(STATUS_WORK, 0), "done": counts.get(STATUS_DONE, 0),
+                   "rejected": counts.get(STATUS_REJECT, 0)},
+        "money": {"revenue_done": round(revenue_done, 2), "revenue_all": round(revenue_all, 2),
+                  "profit_done": round(profit_done, 2), "worker_fee_done": round(worker_fee_done, 2),
+                  "net_done": round(profit_done - worker_fee_done, 2),
+                  "avg_check": round(revenue_all / max(1, non_rejected), 2)},
+        "workers": {"total": len(workers), "active": sum(1 for w in workers if w["active"]),
+                    "active_assigned": active_assigned},
+        "daily": list(days.values()),
+        "top": top_list,
+        "recent": [_order_json(r) for r in recent_rows],
+        "rates": rates(),
+    })
+
+
+@app.get("/api/admin/orders")
+def api_admin_orders():
+    g = _admin_guard()
+    if g:
+        return g
+    status = (request.args.get("status") or "").strip()
+    worker_id = (request.args.get("worker_id") or "").strip()
+    q = (request.args.get("q") or "").strip().lower()
+    db = get_db()
+    sql = "SELECT o.*, w.name AS worker_name FROM orders o LEFT JOIN workers w ON w.id=o.worker_id WHERE 1=1"
+    params = []
+    if status == "active":
+        sql += " AND o.status IN (?,?,?)"
+        params += list(ACTIVE_STATUSES)
+    elif status:
+        sql += " AND o.status=?"
+        params.append(status)
+    if worker_id:
+        if worker_id == "none":
+            sql += " AND o.worker_id IS NULL"
+        else:
+            sql += " AND o.worker_id=?"
+            params.append(int(worker_id) if worker_id.isdigit() else -1)
+    sql += " ORDER BY o.id DESC LIMIT 400"
+    rows = db.execute(sql, params).fetchall()
+    db.close()
+    items = [_order_json(r) for r in rows]
+    if q:
+        items = [x for x in items if q in (
+            str(x.get("public_id") or "") + " " + str(x.get("item_name") or "") + " " +
+            str(x.get("model") or "") + " " + str(x.get("contact") or "") + " " + str(x.get("serial") or "")
+        ).lower()]
+    return jsonify({"ok": True, "orders": items, "total": len(items)})
+
+
+@app.post("/api/admin/order/update")
+def api_admin_order_update():
+    g = _admin_guard()
+    if g:
+        return g
+    data = request.get_json(force=True, silent=True) or {}
+    order_id = str(data.get("order_id") or "").strip()
+    action = (data.get("action") or "").strip()
+    note = (data.get("note") or "").strip()
+    if not order_id or not action:
+        return jsonify({"ok": False, "error": "Не указан заказ или действие"}), 400
+    db = get_db()
+    order = _order_by_public(db, order_id)
+    if not order:
+        db.close()
+        return jsonify({"ok": False, "error": "Заказ не найден"}), 404
+    actor = "Администратор"
+    if action == "assign":
+        wid = data.get("worker_id")
+        wid = int(wid) if str(wid or "").isdigit() else None
+        if wid:
+            w = db.execute("SELECT id FROM workers WHERE id=?", (wid,)).fetchone()
+            if not w:
+                db.close()
+                return jsonify({"ok": False, "error": "Работник не найден"}), 404
+        now = datetime.now().isoformat(timespec="seconds")
+        db.execute("UPDATE orders SET worker_id=?, updated_at=? WHERE id=?", (wid, now, order["id"]))
+        _log_event(db, order["id"], actor, "assign", order["status"], order["status"],
+                   "Назначен работник ID " + str(wid) if wid else "Работник снят")
+        db.commit()
+        row = db.execute("SELECT o.*, w.name AS worker_name FROM orders o LEFT JOIN workers w ON w.id=o.worker_id WHERE o.id=?",
+                         (order["id"],)).fetchone()
+        db.close()
+        return jsonify({"ok": True, "order": _order_json(row)})
+    mapping = {"confirm_payment": STATUS_PAID, "start": STATUS_WORK, "done": STATUS_DONE,
+               "reject": STATUS_REJECT, "reopen": STATUS_WORK}
+    new_status = mapping.get(action)
+    if not new_status:
+        db.close()
+        return jsonify({"ok": False, "error": "Неизвестное действие"}), 400
+    if order["status"] in (STATUS_DONE, STATUS_REJECT) and action not in ("reopen",):
+        db.close()
+        return jsonify({"ok": False, "error": "Заказ уже завершён"}), 400
+    if action == "confirm_payment" and order["status"] not in (STATUS_NEW, STATUS_PAID):
+        db.close()
+        return jsonify({"ok": False, "error": "Подтвердить оплату можно только для нового заказа"}), 400
+    _apply_status(db, order, new_status, actor, note)
+    db.commit()
+    row = db.execute("SELECT o.*, w.name AS worker_name FROM orders o LEFT JOIN workers w ON w.id=o.worker_id WHERE o.id=?",
+                     (order["id"],)).fetchone()
+    db.close()
+    return jsonify({"ok": True, "order": _order_json(row)})
+
+
+@app.get("/api/admin/workers")
+def api_admin_workers():
+    g = _admin_guard()
+    if g:
+        return g
+    db = get_db()
+    workers = db.execute("SELECT * FROM workers ORDER BY id DESC").fetchall()
+    out = []
+    for w in workers:
+        rows = db.execute("SELECT status, price_rub, worker_fee_rub FROM orders WHERE worker_id=?", (w["id"],)).fetchall()
+        active = sum(1 for r in rows if r["status"] in ACTIVE_STATUSES)
+        done = [r for r in rows if r["status"] == STATUS_DONE]
+        out.append({
+            "id": w["id"], "name": w["name"], "token": w["token"], "share_pct": w["share_pct"],
+            "active": bool(w["active"]), "created_at": w["created_at"],
+            "orders_total": len(rows), "active_count": active, "done_count": len(done),
+            "revenue_done": round(sum(float(r["price_rub"] or 0) for r in done), 2),
+            "earned": round(sum(float(r["worker_fee_rub"] or 0) for r in done), 2),
+        })
+    db.close()
+    return jsonify({"ok": True, "workers": out})
+
+
+@app.post("/api/admin/workers/create")
+def api_admin_worker_create():
+    g = _admin_guard()
+    if g:
+        return g
+    data = request.get_json(force=True, silent=True) or {}
+    name = (data.get("name") or "").strip()[:80]
+    if not name:
+        return jsonify({"ok": False, "error": "Укажите имя работника"}), 400
+    default_share = get_setting("worker_default_share", DEFAULT_WORKER_SHARE)
+    try:
+        share = float(data.get("share_pct") if data.get("share_pct") not in (None, "") else default_share)
+    except (TypeError, ValueError):
+        share = float(default_share)
+    share = max(0.0, min(100.0, share))
+    token = "VN-" + secrets.token_hex(4).upper()
+    db = get_db()
+    cur = db.execute("INSERT INTO workers (name, token, share_pct, active, created_at) VALUES (?,?,?,?,?)",
+                     (name, token, share, 1, datetime.now().isoformat(timespec="seconds")))
+    wid = cur.lastrowid
+    db.commit()
+    w = db.execute("SELECT * FROM workers WHERE id=?", (wid,)).fetchone()
+    db.close()
+    return jsonify({"ok": True, "worker": {"id": w["id"], "name": w["name"], "token": w["token"],
+                                           "share_pct": w["share_pct"], "active": True}})
+
+
+@app.post("/api/admin/workers/update")
+def api_admin_worker_update():
+    g = _admin_guard()
+    if g:
+        return g
+    data = request.get_json(force=True, silent=True) or {}
+    wid = data.get("id")
+    if not str(wid or "").isdigit():
+        return jsonify({"ok": False, "error": "Не указан работник"}), 400
+    db = get_db()
+    w = db.execute("SELECT * FROM workers WHERE id=?", (int(wid),)).fetchone()
+    if not w:
+        db.close()
+        return jsonify({"ok": False, "error": "Работник не найден"}), 404
+    name = (data.get("name") or w["name"]).strip()[:80] or w["name"]
+    share = w["share_pct"]
+    if data.get("share_pct") not in (None, ""):
+        try:
+            share = max(0.0, min(100.0, float(data.get("share_pct"))))
+        except (TypeError, ValueError):
+            pass
+    active = w["active"]
+    if data.get("active") is not None:
+        active = 1 if data.get("active") else 0
+    token = w["token"]
+    if data.get("regenerate_token"):
+        token = "VN-" + secrets.token_hex(4).upper()
+    db.execute("UPDATE workers SET name=?, share_pct=?, active=?, token=? WHERE id=?",
+               (name, share, active, token, w["id"]))
+    db.commit()
+    nw = db.execute("SELECT * FROM workers WHERE id=?", (w["id"],)).fetchone()
+    db.close()
+    return jsonify({"ok": True, "worker": {"id": nw["id"], "name": nw["name"], "token": nw["token"],
+                                           "share_pct": nw["share_pct"], "active": bool(nw["active"])}})
+
+
+@app.get("/api/admin/finance")
+def api_admin_finance():
+    g = _admin_guard()
+    if g:
+        return g
+    db = get_db()
+    orders = db.execute("SELECT * FROM orders").fetchall()
+    workers = db.execute("SELECT * FROM workers").fetchall()
+    db.close()
+    done = [o for o in orders if o["status"] == STATUS_DONE]
+    revenue = sum(float(o["price_rub"] or 0) for o in done)
+    cost = sum(float(o["base_rub"] or 0) for o in done)
+    profit = sum(float(o["profit_rub"] or 0) for o in done)
+    fees = sum(float(o["worker_fee_rub"] or 0) for o in done)
+    by_worker = []
+    for w in workers:
+        wd = [o for o in done if o["worker_id"] == w["id"]]
+        by_worker.append({
+            "id": w["id"], "name": w["name"], "share_pct": w["share_pct"], "done": len(wd),
+            "revenue": round(sum(float(o["price_rub"] or 0) for o in wd), 2),
+            "profit": round(sum(float(o["profit_rub"] or 0) for o in wd), 2),
+            "earned": round(sum(float(o["worker_fee_rub"] or 0) for o in wd), 2),
+        })
+    days = []
+    for i in range(13, -1, -1):
+        d = (datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d")
+        dd = [o for o in done if (o["completed_at"] or "")[:10] == d]
+        days.append({
+            "date": d, "done": len(dd),
+            "revenue": round(sum(float(o["price_rub"] or 0) for o in dd), 2),
+            "profit": round(sum(float(o["profit_rub"] or 0) for o in dd), 2),
+            "earned": round(sum(float(o["worker_fee_rub"] or 0) for o in dd), 2),
+        })
+    return jsonify({"ok": True,
+                    "totals": {"revenue": round(revenue, 2), "cost": round(cost, 2), "profit": round(profit, 2),
+                               "worker_fees": round(fees, 2), "net": round(profit - fees, 2), "done_count": len(done)},
+                    "by_worker": by_worker, "daily": days})
+
+
+@app.get("/api/admin/settings")
+def api_admin_settings_get():
+    g = _admin_guard()
+    if g:
+        return g
+    return jsonify({
+        "ok": True,
+        "fees": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT},
+        "worker_default_share": float(get_setting("worker_default_share", DEFAULT_WORKER_SHARE)),
+        "requisites": {"sbp_phone": SBP_PHONE, "sbp_bank": SBP_BANK,
+                       "sbp_recipient": SBP_RECIPIENT, "ton_wallet": TON_WALLET},
+        "admin_password_env": bool(os.environ.get("ADMIN_PASSWORD")),
+    })
+
+
+@app.post("/api/admin/settings")
+def api_admin_settings_post():
+    g = _admin_guard()
+    if g:
+        return g
+    data = request.get_json(force=True, silent=True) or {}
+    if data.get("worker_default_share") not in (None, ""):
+        try:
+            v = max(0.0, min(100.0, float(data.get("worker_default_share"))))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "Неверное значение доли"}), 400
+        set_setting("worker_default_share", v)
+    pw = (data.get("new_password") or "").strip()
+    if pw:
+        if len(pw) < 4:
+            return jsonify({"ok": False, "error": "Пароль слишком короткий (минимум 4 символа)"}), 400
+        if os.environ.get("ADMIN_PASSWORD"):
+            return jsonify({"ok": False, "error": "Пароль задан через переменную окружения ADMIN_PASSWORD"}), 400
+        cur = (data.get("current_password") or "").strip()
+        if not _admin_password_ok(cur):
+            return jsonify({"ok": False, "error": "Неверный текущий пароль"}), 400
+        set_setting("admin_password_hash", _hash_pw(pw))
+    return jsonify({"ok": True})
+
+
+# ================== КАБИНЕТ РАБОТНИКА ==================
+
+@app.post("/api/worker/login")
+def api_worker_login():
+    data = request.get_json(force=True, silent=True) or {}
+    token = (data.get("token") or "").strip()
+    db = get_db()
+    w = db.execute("SELECT * FROM workers WHERE token=?", (token,)).fetchone()
+    db.close()
+    if not w or not w["active"]:
+        return jsonify({"ok": False, "error": "Токен не найден или отключён"}), 401
+    return jsonify({"ok": True, "worker": _worker_public(w)})
+
+
+@app.get("/api/worker/me")
+def api_worker_me():
+    g = _worker_guard()
+    if g:
+        return g
+    w = _worker_check()
+    db = get_db()
+    rows = db.execute("SELECT * FROM orders WHERE worker_id=?", (w["id"],)).fetchall()
+    db.close()
+    done = [o for o in rows if o["status"] == STATUS_DONE]
+    active = [o for o in rows if o["status"] in ACTIVE_STATUSES]
+    now = datetime.now()
+    month = now.strftime("%Y-%m")
+    today = now.strftime("%Y-%m-%d")
+    earned = sum(float(o["worker_fee_rub"] or 0) for o in done)
+    return jsonify({
+        "ok": True, "worker": _worker_public(w),
+        "stats": {
+            "active_count": len(active), "done_count": len(done),
+            "done_month": sum(1 for o in done if (o["completed_at"] or "")[:7] == month),
+            "earned_total": round(earned, 2),
+            "earned_month": round(sum(float(o["worker_fee_rub"] or 0) for o in done
+                                      if (o["completed_at"] or "")[:7] == month), 2),
+            "earned_today": round(sum(float(o["worker_fee_rub"] or 0) for o in done
+                                      if (o["completed_at"] or "")[:10] == today), 2),
+            "avg_fee": round(earned / len(done), 2) if done else 0,
+        },
+    })
+
+
+@app.get("/api/worker/orders")
+def api_worker_orders():
+    g = _worker_guard()
+    if g:
+        return g
+    w = _worker_check()
+    tab = (request.args.get("tab") or "new").strip()
+    q = (request.args.get("q") or "").strip().lower()
+    db = get_db()
+    rows = db.execute("SELECT * FROM orders WHERE worker_id=? ORDER BY id DESC LIMIT 400", (w["id"],)).fetchall()
+    db.close()
+    items = [_order_json(r) for r in rows]
+    if tab == "new":
+        items = [x for x in items if x["status"] in (STATUS_NEW, STATUS_PAID)]
+    elif tab == "work":
+        items = [x for x in items if x["status"] == STATUS_WORK]
+    elif tab == "done":
+        items = [x for x in items if x["status"] == STATUS_DONE]
+    elif tab == "rejected":
+        items = [x for x in items if x["status"] == STATUS_REJECT]
+    if q:
+        items = [x for x in items if q in (
+            str(x.get("public_id") or "") + " " + str(x.get("item_name") or "") + " " +
+            str(x.get("model") or "") + " " + str(x.get("contact") or "") + " " + str(x.get("serial") or "")
+        ).lower()]
+    return jsonify({"ok": True, "orders": items, "total": len(items)})
+
+
+@app.post("/api/worker/order/update")
+def api_worker_order_update():
+    g = _worker_guard()
+    if g:
+        return g
+    w = _worker_check()
+    data = request.get_json(force=True, silent=True) or {}
+    order_id = str(data.get("order_id") or "").strip()
+    action = (data.get("action") or "").strip()
+    note = (data.get("note") or "").strip()
+    if not order_id or action not in ("accept", "complete", "reject"):
+        return jsonify({"ok": False, "error": "Неверные данные"}), 400
+    db = get_db()
+    order = _order_by_public(db, order_id)
+    if not order:
+        db.close()
+        return jsonify({"ok": False, "error": "Заказ не найден"}), 404
+    if order["worker_id"] != w["id"]:
+        db.close()
+        return jsonify({"ok": False, "error": "Заказ назначен другому работнику"}), 403
+    actor = "Работник: " + w["name"]
+    if action == "accept":
+        if order["status"] not in (STATUS_NEW, STATUS_PAID):
+            db.close()
+            return jsonify({"ok": False, "error": "Заказ уже взят в работу или завершён"}), 400
+        _apply_status(db, order, STATUS_WORK, actor, note)
+    elif action == "complete":
+        if order["status"] != STATUS_WORK:
+            db.close()
+            return jsonify({"ok": False, "error": "Сначала возьмите заказ в работу"}), 400
+        _apply_status(db, order, STATUS_DONE, actor, note)
+    elif action == "reject":
+        if order["status"] not in (STATUS_NEW, STATUS_PAID, STATUS_WORK):
+            db.close()
+            return jsonify({"ok": False, "error": "Заказ уже завершён"}), 400
+        if not note:
+            db.close()
+            return jsonify({"ok": False, "error": "Укажите причину отклонения"}), 400
+        _apply_status(db, order, STATUS_REJECT, actor, note)
+    db.commit()
+    row = db.execute("SELECT * FROM orders WHERE id=?", (order["id"],)).fetchone()
+    db.close()
+    return jsonify({"ok": True, "order": _order_json(row)})
+
+
+@app.get("/api/worker/stats")
+def api_worker_stats():
+    g = _worker_guard()
+    if g:
+        return g
+    w = _worker_check()
+    db = get_db()
+    rows = db.execute("SELECT * FROM orders WHERE worker_id=? AND status=? ORDER BY completed_at DESC",
+                      (w["id"], STATUS_DONE)).fetchall()
+    db.close()
+    now = datetime.now()
+    month = now.strftime("%Y-%m")
+    earned_total = sum(float(o["worker_fee_rub"] or 0) for o in rows)
+    days = []
+    for i in range(13, -1, -1):
+        d = (now - timedelta(days=i)).strftime("%Y-%m-%d")
+        dd = [o for o in rows if (o["completed_at"] or "")[:10] == d]
+        days.append({
+            "date": d, "done": len(dd),
+            "earned": round(sum(float(o["worker_fee_rub"] or 0) for o in dd), 2),
+            "revenue": round(sum(float(o["price_rub"] or 0) for o in dd), 2),
+        })
+    return jsonify({
+        "ok": True, "share_pct": w["share_pct"],
+        "totals": {
+            "earned_total": round(earned_total, 2),
+            "earned_month": round(sum(float(o["worker_fee_rub"] or 0) for o in rows
+                                      if (o["completed_at"] or "")[:7] == month), 2),
+            "earned_today": round(sum(float(o["worker_fee_rub"] or 0) for o in rows
+                                      if (o["completed_at"] or "")[:10] == now.strftime("%Y-%m-%d")), 2),
+            "done_count": len(rows),
+            "done_month": sum(1 for o in rows if (o["completed_at"] or "")[:7] == month),
+            "avg_fee": round(earned_total / len(rows), 2) if rows else 0,
+            "revenue_total": round(sum(float(o["price_rub"] or 0) for o in rows), 2),
+        },
+        "daily": days,
+    })
 
 
 @app.route("/<path:any_path>")
