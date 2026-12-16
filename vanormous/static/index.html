@@ -19,9 +19,10 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   font-size:16px;line-height:1.45}
 body{padding-bottom:40px;padding-top:70px}
-header{position:fixed;top:0;left:0;right:0;width:100%;z-index:60;background:rgba(11,13,26,.97);
-  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);
-  padding:calc(12px + env(safe-area-inset-top)) 16px 12px;box-shadow:0 4px 18px rgba(0,0,0,.28)}
+header{position:fixed;top:0;left:0;right:0;width:100%;z-index:100;background:var(--bg);
+  border:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+  transform:translateZ(0);-webkit-transform:translateZ(0);
+  padding:calc(12px + env(safe-area-inset-top)) 16px 10px}
 .hrow{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1200px;margin:0 auto}
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.3px;cursor:pointer}
 .logo .ic{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;
@@ -237,6 +238,38 @@ button:disabled{opacity:.55;cursor:default}
 .cart-total b{font-size:20px;color:var(--accent2)}
 .cart-actions{display:flex;gap:8px;flex-wrap:wrap}
 .cart-actions .btn-primary{flex:1;min-width:180px}
+
+/* ---- анимация подарков ---- */
+.card .thumb,.lot-img,.lot-hero,.cart-item-img{perspective:700px}
+.card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img{
+  transform-origin:50% 58%;backface-visibility:hidden;
+  animation:giftOrbit 5.2s ease-in-out infinite;
+  will-change:transform,filter;
+}
+.lot-hero img{animation-duration:6.4s;filter:drop-shadow(0 12px 24px rgba(0,0,0,.35))}
+.cart-item-img img{animation-duration:4.6s}
+.lot:nth-child(3n+1) .lot-img img,.card:nth-child(3n+1) .thumb img{animation-delay:-1.7s}
+.lot:nth-child(3n+2) .lot-img img,.card:nth-child(3n+2) .thumb img{animation-delay:-3.4s}
+.lot:nth-child(3n) .lot-img img,.card:nth-child(3n) .thumb img{animation-delay:-4.6s}
+.card .thumb::after,.lot-img::after{
+  content:'';position:absolute;inset:-30% -60%;z-index:1;pointer-events:none;
+  background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.22) 50%,transparent 58%);
+  animation:giftShine 5.8s linear infinite;
+}
+@keyframes giftOrbit{
+  0%,100%{transform:translateY(0) rotateY(-13deg) rotateZ(-1.2deg) scale(1.02);filter:drop-shadow(0 8px 14px rgba(0,0,0,.28))}
+  25%{transform:translateY(-4px) rotateY(0deg) rotateZ(0deg) scale(1.045);filter:drop-shadow(0 12px 18px rgba(0,0,0,.34))}
+  50%{transform:translateY(-6px) rotateY(13deg) rotateZ(1.2deg) scale(1.025);filter:drop-shadow(0 14px 20px rgba(0,0,0,.36))}
+  75%{transform:translateY(-4px) rotateY(0deg) rotateZ(0deg) scale(1.045);filter:drop-shadow(0 12px 18px rgba(0,0,0,.34))}
+}
+@keyframes giftShine{
+  0%,55%{transform:translateX(-70%) rotate(8deg);opacity:0}
+  65%{opacity:.85}
+  100%{transform:translateX(70%) rotate(8deg);opacity:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img,.card .thumb::after,.lot-img::after{animation:none!important}
+}
 @media(max-width:480px){
   .grid{grid-template-columns:repeat(2,1fr);gap:9px}
   .card{padding:10px;border-radius:14px}
