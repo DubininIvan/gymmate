@@ -309,6 +309,8 @@ function updateTimers(root){
     } else {
       html = '<span class="te">прошло ' + fmtElapsed(elapsed) + '</span>';
     }
+    if (el._lastTimerHtml === html) return;
+    el._lastTimerHtml = html;
     el.innerHTML = html;
   });
 }
@@ -355,20 +357,7 @@ function loadTab(){
 
 /* ============ ОБЗОР ============ */
 let lastOverviewSig = '';
-async function loadOverview(silent){
-  try {
-    const d = await api('/api/admin/overview');
-    renderNav({ orders: (d.counts.new + d.counts.paid + d.counts.work) || '' });
-    const sig = JSON.stringify({
-      c: d.counts, m: d.money, w: d.workers, t: d.top, rates: d.rates,
-      r: (d.recent || []).map(o => [o.public_id, o.status, o.worker_name, o.updated_at])
-    });
-    if (silent && sig === lastOverviewSig) return;
-    lastOverviewSig = sig;
-    renderOverview(d);
-  } catch(e){ if (!silent) $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
-}
-function renderOverview(d){
+function overviewParts(d){
   const c = d.counts, m = d.money;
   const cards = [
     ['Всего заявок', c.total, ''],
@@ -404,14 +393,55 @@ function renderOverview(d){
   const top = (d.top || []).map((t, i) =>
     '<tr><td>' + (i + 1) + '</td><td>' + esc(t.item_name) + '</td><td class="num">' + t.count + '</td><td class="num">' + rub(t.revenue) + '</td></tr>'
   ).join('');
+  return {
+    rates: 'Курс: TON $' + fmt(d.rates.ton_usd, 3) + ' · USD ' + fmt(d.rates.usd_rub, 2) + ' ₽',
+    cardsHtml: cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join(''),
+    chartHtml: chart,
+    topHtml: top || '<tr><td colspan="4" class="muted">Пока нет данных</td></tr>',
+    recentHtml: recent || '<tr><td colspan="6" class="muted">Заявок пока нет</td></tr>'
+  };
+}
+async function loadOverview(silent){
+  try {
+    const d = await api('/api/admin/overview');
+    renderNav({ orders: (d.counts.new + d.counts.paid + d.counts.work) || '' });
+    const sig = JSON.stringify({
+      c: d.counts, m: d.money, w: d.workers, t: d.top, rates: d.rates,
+      r: (d.recent || []).map(o => [o.public_id, o.status, o.worker_name, o.updated_at])
+    });
+    if (silent && sig === lastOverviewSig) return;
+    lastOverviewSig = sig;
+    if (silent && $('ovCards')) patchOverview(d);
+    else renderOverview(d);
+  } catch(e){ if (!silent) $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+function renderOverview(d){
+  const p = overviewParts(d);
   $('content').innerHTML =
-    '<h2>Обзор</h2><div class="sub">Курс: TON $' + fmt(d.rates.ton_usd, 3) + ' · USD ' + fmt(d.rates.usd_rub, 2) + ' ₽</div>' +
-    '<div class="cards">' + cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('') + '</div>' +
+    '<h2>Обзор</h2><div class="sub" id="ovRates">' + esc(p.rates) + '</div>' +
+    '<div class="cards" id="ovCards">' + p.cardsHtml + '</div>' +
     '<div class="grid2">' +
-      '<div class="panel"><h3>Заявки за 14 дней</h3><div class="chart">' + chart + '</div></div>' +
-      '<div class="panel"><h3>Топ товаров</h3><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Товар</th><th class="num">Заявок</th><th class="num">Выручка</th></tr></thead><tbody>' + (top || '<tr><td colspan="4" class="muted">Пока нет данных</td></tr>') + '</tbody></table></div></div>' +
+      '<div class="panel"><h3>Заявки за 14 дней</h3><div class="chart" id="ovChart">' + p.chartHtml + '</div></div>' +
+      '<div class="panel"><h3>Топ товаров</h3><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Товар</th><th class="num">Заявок</th><th class="num">Выручка</th></tr></thead><tbody id="ovTopBody">' + p.topHtml + '</tbody></table></div></div>' +
     '</div>' +
-    '<div class="panel"><h3>Последние заявки</h3><div class="tbl-wrap"><table><thead><tr><th>№</th><th>Товар</th><th class="num">Цена</th><th>Клиент</th><th>Работник</th><th>Статус</th></tr></thead><tbody>' + (recent || '<tr><td colspan="6" class="muted">Заявок пока нет</td></tr>') + '</tbody></table></div></div>';
+    '<div class="panel"><h3>Последние заявки</h3><div class="tbl-wrap"><table><thead><tr><th>№</th><th>Товар</th><th class="num">Цена</th><th>Клиент</th><th>Работник</th><th>Статус</th></tr></thead><tbody id="ovRecentBody">' + p.recentHtml + '</tbody></table></div></div>';
+  updateTimers($('content'));
+}
+function patchOverview(d){
+  if (!$('ovCards')){ renderOverview(d); return; }
+  const p = overviewParts(d);
+  const set = (id, html) => {
+    const el = $(id);
+    if (!el || el._lastHtml === html) return;
+    el._lastHtml = html;
+    el.innerHTML = html;
+  };
+  const rates = $('ovRates');
+  if (rates && rates.textContent !== p.rates) rates.textContent = p.rates;
+  set('ovCards', p.cardsHtml);
+  set('ovChart', p.chartHtml);
+  set('ovTopBody', p.topHtml);
+  set('ovRecentBody', p.recentHtml);
   updateTimers($('content'));
 }
 
@@ -425,6 +455,22 @@ async function loadWorkersList(){
   } catch(e){ WORKERS = []; }
   return WORKERS;
 }
+function patchWorkersView(list){
+  const c = $('content');
+  const cards = Array.from(c.querySelectorAll('.worker-card'));
+  if (cards.length !== list.length || cards.some((el, i) => String(el.dataset.wid) !== String(list[i].id))) return false;
+  list.forEach((w, i) => {
+    const el = cards[i];
+    const vals = el.querySelectorAll('.w-stats .v');
+    const set = (n, val) => { if (n && n.textContent !== val) n.textContent = val; };
+    set(vals[0], String(w.orders_total));
+    set(vals[1], String(w.active_count));
+    set(vals[2], String(w.done_count));
+    set(vals[3], rub(w.revenue_done));
+    set(vals[4], rub(w.earned));
+  });
+  return true;
+}
 async function refreshWorkersSilent(){
   try {
     const d = await api('/api/admin/workers');
@@ -436,7 +482,7 @@ async function refreshWorkersSilent(){
     lastWorkersSig = sig;
     const nameVal = $('nwName').value;
     const shareVal = $('nwShare') ? $('nwShare').value : '';
-    await loadWorkers();
+    if (!patchWorkersView(list)) await loadWorkers();
     if ($('nwName')) $('nwName').value = nameVal;
     if ($('nwShare')) $('nwShare').value = shareVal;
   } catch(e){}
@@ -459,6 +505,14 @@ function orderActions(o){
   return (can ? '<div class="row-actions">' + btns.map(b => '<button class="btn btn-sm ' + b[2] + '" data-act="' + b[0] + '" data-oid="' + esc(o.public_id) + '">' + b[1] + '</button>').join('') + '</div>' : '');
 }
 
+function softRefresh(){
+  if ($('modal').classList.contains('show')) closeModal();
+  if (TAB === 'overview') loadOverview(true);
+  else if (TAB === 'orders') fetchOrders();
+  else if (TAB === 'done') fetchDone();
+  else if (TAB === 'workers') loadWorkers();
+  else if (TAB === 'finance') loadFinance(true);
+}
 function bindOrderActions(root){
   root.querySelectorAll('[data-act]').forEach(b => {
     b.onclick = async () => {
@@ -474,7 +528,7 @@ function bindOrderActions(root){
       try {
         await api('/api/admin/order/update', { method: 'POST', body: JSON.stringify({ order_id: oid, action: act, note }) });
         toast('Готово');
-        loadTab();
+        softRefresh();
       } catch(e){ toast(e.message); b.disabled = false; }
     };
   });
@@ -489,7 +543,7 @@ function bindOrderActions(root){
       try {
         await api('/api/admin/order/update', { method: 'POST', body: JSON.stringify({ order_id: s.dataset.oid, action: 'assign', worker_id: s.value || '' }) });
         toast('Работник назначен');
-        loadTab();
+        softRefresh();
       } catch(e){ toast(e.message); }
     };
   });
@@ -744,11 +798,26 @@ async function loadFinance(silent){
     const days = (d.daily || []).slice().reverse().map(x =>
       '<tr><td>' + dt(x.date) + '</td><td class="num">' + x.done + '</td><td class="num">' + rub(x.revenue) + '</td><td class="num">' + rub(x.profit) + '</td><td class="num">' + rub(x.earned) + '</td></tr>'
     ).join('');
+    const cardsHtml = cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('');
+    const workerHtml = byWorker || '<tr><td colspan="6" class="muted">Нет данных</td></tr>';
+    const daysHtml = days || '';
+    if (silent && $('finCards')){
+      const set = (id, html) => {
+        const el = $(id);
+        if (!el || el._lastHtml === html) return;
+        el._lastHtml = html;
+        el.innerHTML = html;
+      };
+      set('finCards', cardsHtml);
+      set('finByWorker', workerHtml);
+      set('finDays', daysHtml);
+      return;
+    }
     $('content').innerHTML =
       '<h2>Финансы</h2><div class="sub">Выручка, прибыль и заработок считаются по выполненным заявкам</div>' +
-      '<div class="cards">' + cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('') + '</div>' +
-      '<div class="panel"><h3>По сотрудникам</h3><div class="tbl-wrap"><table><thead><tr><th>Сотрудник</th><th class="num">Доля</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработал</th></tr></thead><tbody>' + (byWorker || '<tr><td colspan="6" class="muted">Нет данных</td></tr>') + '</tbody></table></div></div>' +
-      '<div class="panel"><h3>По дням (14 дней)</h3><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработок</th></tr></thead><tbody>' + (days || '') + '</tbody></table></div></div>';
+      '<div class="cards" id="finCards">' + cardsHtml + '</div>' +
+      '<div class="panel"><h3>По сотрудникам</h3><div class="tbl-wrap"><table><thead><tr><th>Сотрудник</th><th class="num">Доля</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработал</th></tr></thead><tbody id="finByWorker">' + workerHtml + '</tbody></table></div></div>' +
+      '<div class="panel"><h3>По дням (14 дней)</h3><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработок</th></tr></thead><tbody id="finDays">' + daysHtml + '</tbody></table></div></div>';
   } catch(e){ if (!silent) $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 

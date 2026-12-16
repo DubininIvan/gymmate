@@ -279,6 +279,8 @@ function updateTimers(root){
     } else {
       html = '<span class="te">прошло ' + fmtElapsed(elapsed) + '</span>';
     }
+    if (el._lastTimerHtml === html) return;
+    el._lastTimerHtml = html;
     el.innerHTML = html;
   });
 }
@@ -320,14 +322,7 @@ async function refreshHeader(silent){
     const s = d.stats;
     const whoHtml = '<b>' + esc(WORKER.name) + '</b><br>доля ' + fmt(WORKER.share_pct, 1) + '% · заработано ' + rub(s.earned_total);
     if (whoHtml !== lastWhoSig){ lastWhoSig = whoHtml; $('who').innerHTML = whoHtml; }
-    let newCount = 0, workCount = 0;
-    try {
-      const dn = await api('/api/worker/orders?tab=new');
-      newCount = (dn.orders || []).length;
-      const dw = await api('/api/worker/orders?tab=work');
-      workCount = (dw.orders || []).length;
-    } catch(e){}
-    renderNav({ new: newCount || '', work: workCount || '' });
+    renderNav({ new: (s.new_count || 0) || '', work: (s.work_count || 0) || '' });
   } catch(e){}
 }
 
@@ -337,6 +332,9 @@ function loadTab(){
   else { loadOrders(); }
 }
 
+function orderSig(o){
+  return JSON.stringify([o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name]);
+}
 function orderCard(o){
   let actions = '';
   let warn = '';
@@ -351,7 +349,7 @@ function orderCard(o){
       '<button class="btn btn-red" data-wact="reject" data-oid="' + esc(o.public_id) + '">Отклонить</button>';
   }
   const fee = Number(o.worker_fee_rub || 0);
-  return '<div class="order">' +
+  return '<div class="order" data-oid="' + esc(o.public_id) + '" data-sig="' + esc(orderSig(o)) + '">' +
     '<div class="order-top"><span class="oid">' + esc(o.public_id) + '</span>' + statusBadge(o.status) +
       '<span class="odate">' + mdt(o.created_ts) + '</span></div>' +
     '<div class="o-title">' + esc(o.item_name) + '</div>' +
@@ -386,6 +384,27 @@ async function loadOrders(){
 }
 
 let lastOrdersSig = '';
+function bindWorkerActions(root){
+  root.querySelectorAll('[data-wact]').forEach(b => b.onclick = () => workerAction(b));
+  root.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
+}
+function patchOrderCards(box, list){
+  if (TAB === 'done') return false;
+  const cards = Array.from(box.querySelectorAll('.order'));
+  if (!cards.length || cards.length !== list.length) return false;
+  if (cards.some((el, i) => el.dataset.oid !== list[i].public_id)) return false;
+  list.forEach((o, i) => {
+    const el = cards[i];
+    if (el.dataset.sig === orderSig(o)) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = orderCard(o);
+    const fresh = tmp.firstElementChild;
+    if (!fresh) return;
+    el.replaceWith(fresh);
+    bindWorkerActions(fresh);
+  });
+  return true;
+}
 async function fetchOrders(silent){
   const tab = TAB;
   try {
@@ -401,6 +420,13 @@ async function fetchOrders(silent){
     if (!box) return;
     const sig = JSON.stringify(list.map(o => [o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name]));
     if (silent && sig === lastOrdersSig){ updateTimers(box); return; }
+    if (silent && list.length && patchOrderCards(box, list)){
+      lastOrdersSig = sig;
+      const cnt = $('ordersCount');
+      if (cnt) cnt.textContent = 'Заявок: ' + list.length;
+      updateTimers(box);
+      return;
+    }
     lastOrdersSig = sig;
     if (!list.length){
       const empt = { new: 'Новых заявок нет', work: 'Нет заявок в работе', done: 'Выполненных заявок пока нет', rejected: 'Отклонённых заявок нет' }[tab] || 'Заявок нет';
@@ -428,10 +454,9 @@ async function fetchOrders(silent){
         '</div>' +
         '<div class="panel"><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>№</th><th>Товар</th><th>Клиент</th><th class="num">Цена</th><th class="num">Ваш заработок</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
     } else {
-      box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Заявок: ' + list.length + '</div>' + list.map(orderCard).join('');
+      box.innerHTML = '<div class="muted small" id="ordersCount" style="margin-bottom:8px">Заявок: ' + list.length + '</div>' + list.map(orderCard).join('');
     }
-    box.querySelectorAll('[data-wact]').forEach(b => b.onclick = () => workerAction(b));
-    box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
+    bindWorkerActions(box);
     updateTimers(box);
   } catch(e){ const box = $('ordersBox'); if (box && !silent) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
@@ -450,8 +475,8 @@ async function workerAction(b){
   try {
     await api('/api/worker/order/update', { method: 'POST', body: JSON.stringify({ order_id: oid, action: act, note }) });
     toast(act === 'accept' ? 'Заказ взят в работу' : (act === 'complete' ? 'Заказ выполнен' : 'Заказ отклонён'));
-    refreshHeader();
-    loadTab();
+    refreshHeader(true);
+    fetchOrders();
   } catch(e){ toast(e.message); b.disabled = false; }
 }
 
@@ -483,11 +508,25 @@ async function loadEarnings(silent){
     const days = d.daily.slice().reverse().filter(x => x.done > 0).map(x =>
       '<tr><td>' + dt(x.date) + '</td><td class="num">' + x.done + '</td><td class="num">' + rub(x.revenue) + '</td><td class="num" style="color:var(--green)">' + rub(x.earned) + '</td></tr>'
     ).join('');
+    const cardsHtml = cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('');
+    const daysHtml = days || '<tr><td colspan="4" class="muted">Пока нет выполненных заказов</td></tr>';
+    if (silent && $('earnCards')){
+      const set = (id, html) => {
+        const el = $(id);
+        if (!el || el._lastHtml === html) return;
+        el._lastHtml = html;
+        el.innerHTML = html;
+      };
+      set('earnCards', cardsHtml);
+      set('earnChart', chart);
+      set('earnDays', daysHtml);
+      return;
+    }
     $('content').innerHTML =
       '<h2>Заработок</h2><div class="sub">Ваша доля — ' + fmt(d.share_pct, 1) + '% от прибыли по каждому выполненному заказу</div>' +
-      '<div class="cards">' + cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('') + '</div>' +
-      '<div class="panel"><h3>Заработок за 14 дней</h3><div class="chart">' + chart + '</div></div>' +
-      '<div class="panel"><h3>По дням</h3><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th class="num">Заказов</th><th class="num">Сумма заказов</th><th class="num">Заработано</th></tr></thead><tbody>' + (days || '<tr><td colspan="4" class="muted">Пока нет выполненных заказов</td></tr>') + '</tbody></table></div></div>';
+      '<div class="cards" id="earnCards">' + cardsHtml + '</div>' +
+      '<div class="panel"><h3>Заработок за 14 дней</h3><div class="chart" id="earnChart">' + chart + '</div></div>' +
+      '<div class="panel"><h3>По дням</h3><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th class="num">Заказов</th><th class="num">Сумма заказов</th><th class="num">Заработано</th></tr></thead><tbody id="earnDays">' + daysHtml + '</tbody></table></div></div>';
   } catch(e){ if (!silent) $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 

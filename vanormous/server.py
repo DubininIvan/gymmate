@@ -468,6 +468,8 @@ def api_lots(slug):
     if not slug:
         return jsonify({"ok": False, "error": "bad slug"}), 400
     model = (request.args.get("model") or "").strip()
+    backdrop = (request.args.get("backdrop") or "").strip()
+    symbol = (request.args.get("symbol") or "").strip()
     sort = (request.args.get("sort") or "listing").strip()
     if sort not in ("listing", "price", "rarity", "serial", "recent"):
         sort = "listing"
@@ -481,9 +483,13 @@ def api_lots(slug):
     params = {"collection": slug, "for_sale": "true", "sort": sort, "limit": limit}
     if model:
         params["model"] = model
+    if backdrop:
+        params["backdrop"] = backdrop
+    if symbol:
+        params["symbol"] = symbol
     if cursor:
         params["cursor"] = cursor
-    key = f"lots:{slug}:{model}:{sort}:{cursor}:{limit}"
+    key = f"lots:{slug}:{model}:{backdrop}:{symbol}:{sort}:{cursor}:{limit}"
     try:
         j = cached(key, 4, lambda: api_get("/v1/nfts", params))
     except Exception as exc:
@@ -493,6 +499,8 @@ def api_lots(slug):
         "ok": True,
         "slug": slug,
         "model": model,
+        "backdrop": backdrop,
+        "symbol": symbol,
         "items": items,
         "next_cursor": j.get("next_cursor"),
         "rates": rates(),
@@ -514,6 +522,91 @@ def api_lookup():
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 502
     return jsonify({"ok": True, "items": [decorate_lot(it) for it in (j.get("items") or [])]})
+
+
+@app.get("/api/search")
+def api_search():
+    q = (request.args.get("q") or "").strip()[:120]
+    gift = re.sub(r"[^a-z0-9\-]", "", (request.args.get("gift") or "").strip().lower())[:80]
+    model = (request.args.get("model") or "").strip()[:80]
+    backdrop = (request.args.get("backdrop") or "").strip()[:80]
+    symbol = (request.args.get("symbol") or "").strip()[:80]
+    serial = (request.args.get("serial") or "").strip()[:30]
+    sort = (request.args.get("sort") or "price").strip()
+    if sort not in ("listing", "price", "rarity", "serial", "recent"):
+        sort = "listing"
+    cursor = (request.args.get("cursor") or "").strip()
+    try:
+        limit = max(1, min(50, int(request.args.get("limit") or 24)))
+    except (TypeError, ValueError):
+        limit = 24
+    serial_q = serial.lstrip("#").strip()
+    if not serial_q and q:
+        m = re.search(r"(?:#|nft/)?(\d{1,12})\b", q)
+        if m:
+            serial_q = m.group(1)
+    if not gift and q:
+        try:
+            colls = cached("collections", 4, fetch_all_collections)
+        except Exception:
+            colls = []
+        qlow = q.lower().strip()
+        best = None
+        for c in colls:
+            if qlow in (str(c.get("name") or "").lower(), str(c.get("slug") or "").lower()):
+                best = c
+                break
+        if best is None and qlow:
+            for c in colls:
+                cn = str(c.get("name") or "").lower()
+                cs = str(c.get("slug") or "").lower()
+                if qlow in cn or qlow in cs or (cn and cn in qlow):
+                    best = c
+                    break
+        if best:
+            gift = re.sub(r"[^a-z0-9\-]", "", str(best.get("slug") or "").lower())
+    try:
+        if serial_q:
+            params = {"q": serial_q}
+            if gift:
+                params["collection"] = gift
+            j = api_get("/v1/nfts/lookup", params)
+            raw = j.get("items") or []
+            next_cursor = None
+            kind = "serial"
+        elif gift:
+            params = {"collection": gift, "for_sale": "true", "sort": sort, "limit": limit}
+            if model:
+                params["model"] = model
+            if backdrop:
+                params["backdrop"] = backdrop
+            if symbol:
+                params["symbol"] = symbol
+            if cursor:
+                params["cursor"] = cursor
+            key = f"search:{gift}:{model}:{backdrop}:{symbol}:{sort}:{cursor}:{limit}"
+            j = cached(key, 4, lambda: api_get("/v1/nfts", params))
+            raw = j.get("items") or []
+            next_cursor = j.get("next_cursor")
+            kind = "gift"
+        else:
+            return jsonify({"ok": True, "items": [], "next_cursor": None, "gift": "", "kind": "none",
+                            "message": "Выберите подарок или укажите номер лота", "rates": rates(),
+                            "updated_text": _msk_now().strftime("%H:%M:%S")})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 502
+    items = [decorate_lot(it) for it in raw]
+    if model:
+        mq = model.lower()
+        items = [x for x in items if mq in str((x.get("model") or {}).get("name") or "").lower()]
+    if backdrop:
+        bq = backdrop.lower()
+        items = [x for x in items if bq in str((x.get("backdrop") or {}).get("name") or "").lower()]
+    if symbol:
+        sq = symbol.lower()
+        items = [x for x in items if sq in str((x.get("symbol") or {}).get("name") or "").lower()]
+    return jsonify({"ok": True, "items": items, "next_cursor": next_cursor, "gift": gift, "kind": kind,
+                    "rates": rates(), "updated_text": _msk_now().strftime("%H:%M:%S")})
 
 
 def get_db():
@@ -553,7 +646,7 @@ def init_db():
         ("base_rub", "REAL"), ("profit_rub", "REAL"), ("worker_fee_rub", "REAL"),
         ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
         ("updated_at", "TEXT"), ("source", "TEXT"),
-        ("requisite_id", "TEXT"), ("requisites_text", "TEXT"),
+        ("requisite_id", "TEXT"), ("requisites_text", "TEXT"), ("items_json", "TEXT"),
     ]
     for col, typ in extra_cols:
         if col not in cols:
@@ -885,6 +978,11 @@ def _order_json(row):
     d["source"] = d.get("source") or "site"
     d["requisite_id"] = d.get("requisite_id") or ""
     d["requisites_text"] = d.get("requisites_text") or ""
+    raw_items = d.get("items_json")
+    try:
+        d["items"] = json.loads(raw_items) if raw_items else []
+    except Exception:
+        d["items"] = []
     return d
 
 
@@ -976,14 +1074,22 @@ def _telegram_async(chat_id, text):
 
 
 def _order_notify_text(o):
-    lines = [
-        "Заказ " + str(o.get("public_id") or ""),
-        "Товар: " + str(o.get("item_name") or "—") + ((" · " + str(o.get("model"))) if o.get("model") else "") +
-        ((" · №" + str(o.get("serial"))) if o.get("serial") else ""),
+    items = o.get("items") or []
+    lines = ["Заказ " + str(o.get("public_id") or "")]
+    if isinstance(items, list) and len(items) > 1:
+        lines.append("Состав заказа:")
+        for it in items[:30]:
+            lines.append(" • " + str(it.get("item_name") or "—") +
+                         ((" · #" + str(it.get("serial"))) if it.get("serial") else "") +
+                         " — " + str(it.get("price_rub") or 0) + " ₽")
+    else:
+        lines.append("Товар: " + str(o.get("item_name") or "—") + ((" · " + str(o.get("model"))) if o.get("model") else "") +
+                     ((" · №" + str(o.get("serial"))) if o.get("serial") else ""))
+    lines.extend([
         "Цена: " + str(o.get("price_rub") or 0) + " ₽ / " + str(o.get("price_ton") or 0) + " TON",
         "Оплата: " + str(o.get("method") or "—") + " (" + str(o.get("currency") or "") + ")",
         "Клиент: " + str(o.get("contact") or "—"),
-    ]
+    ])
     if o.get("requisites_text"):
         lines.append("Реквизиты оплаты: " + str(o.get("requisites_text")))
     if o.get("comment"):
@@ -1032,20 +1138,78 @@ def _worker_chat_id(db, worker_id):
 @app.post("/api/order")
 def api_order():
     data = request.get_json(force=True, silent=True) or {}
-    name = (data.get("item_name") or "").strip()
     contact = (data.get("contact") or "").strip()
-    if not name or len(contact) < 2:
-        return jsonify({"ok": False, "error": "Укажите товар и контакт для связи"}), 400
-    slug = (data.get("slug") or "").strip()
-    model = (data.get("model") or "").strip()
-    serial = str(data.get("serial") or "").strip()
-    try:
-        base_ton = float(data.get("base_ton") or 0)
-        price_ton = float(data.get("price_ton") or 0)
-        price_usd = float(data.get("price_usd") or 0)
-        price_rub = float(data.get("price_rub") or 0)
-    except (TypeError, ValueError):
-        base_ton = price_ton = price_usd = price_rub = 0
+    if len(contact) < 2:
+        return jsonify({"ok": False, "error": "Укажите контакт для связи"}), 400
+    raw_items = data.get("items")
+    items = []
+    if isinstance(raw_items, list):
+        for raw in raw_items[:50]:
+            if not isinstance(raw, dict):
+                continue
+            it_name = (raw.get("item_name") or raw.get("title") or raw.get("gift_name") or "").strip()[:200]
+            if not it_name:
+                continue
+            try:
+                it_base_ton = float(raw.get("base_ton") or 0)
+                it_price_ton = float(raw.get("price_ton") or 0)
+                it_price_usd = float(raw.get("price_usd") or 0)
+                it_price_rub = float(raw.get("price_rub") or 0)
+            except (TypeError, ValueError):
+                it_base_ton = it_price_ton = it_price_usd = it_price_rub = 0
+            items.append({
+                "slug": str(raw.get("slug") or "").strip()[:80],
+                "item_name": it_name,
+                "model": str(raw.get("model") or "").strip()[:200],
+                "serial": str(raw.get("serial") or "").strip()[:40],
+                "base_ton": it_base_ton,
+                "price_ton": it_price_ton,
+                "price_usd": it_price_usd,
+                "price_rub": it_price_rub,
+            })
+    if not items:
+        name = (data.get("item_name") or "").strip()[:200]
+        if not name:
+            return jsonify({"ok": False, "error": "Укажите товар и контакт для связи"}), 400
+        try:
+            it_base_ton = float(data.get("base_ton") or 0)
+            it_price_ton = float(data.get("price_ton") or 0)
+            it_price_usd = float(data.get("price_usd") or 0)
+            it_price_rub = float(data.get("price_rub") or 0)
+        except (TypeError, ValueError):
+            it_base_ton = it_price_ton = it_price_usd = it_price_rub = 0
+        items = [{
+            "slug": (data.get("slug") or "").strip()[:80],
+            "item_name": name,
+            "model": (data.get("model") or "").strip()[:200],
+            "serial": str(data.get("serial") or "").strip()[:40],
+            "base_ton": it_base_ton,
+            "price_ton": it_price_ton,
+            "price_usd": it_price_usd,
+            "price_rub": it_price_rub,
+        }]
+    if len(items) == 1:
+        it0 = items[0]
+        name = it0["item_name"]
+        slug = it0["slug"]
+        model = it0["model"]
+        serial = it0["serial"]
+        base_ton = it0["base_ton"]
+        price_ton = it0["price_ton"]
+        price_usd = it0["price_usd"]
+        price_rub = it0["price_rub"]
+    else:
+        name = "Корзина: " + "; ".join(
+            (it["item_name"] + (" #" + it["serial"] if it["serial"] else "")) for it in items[:4]
+        ) + ("…" if len(items) > 4 else "")
+        name = name[:300]
+        slug = "cart"
+        model = ""
+        serial = ""
+        base_ton = round(sum(it["base_ton"] for it in items), 4)
+        price_ton = round(sum(it["price_ton"] for it in items), 4)
+        price_usd = round(sum(it["price_usd"] for it in items), 2)
+        price_rub = round(sum(it["price_rub"] for it in items), 2)
     method_raw = (data.get("method") or "").strip()
     if not price_usd and price_ton:
         price_usd = round(price_ton * rates().get("ton_usd", 0), 2)
@@ -1068,12 +1232,12 @@ def api_order():
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (now, slug, name, model, serial, base_ton,
          price_ton, price_usd, price_rub, currency, contact, method, comment, STATUS_NEW,
          worker_id, base_rub, profit_rub, 0.0, now,
-         requisite.get("id") or "", requisites_text),
+         requisite.get("id") or "", requisites_text, json.dumps(items, ensure_ascii=False)),
     )
     public_id = f"VN-{1000 + oid}"
     db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
@@ -1085,7 +1249,7 @@ def api_order():
         "public_id": public_id, "item_name": name, "model": model, "serial": serial,
         "price_rub": price_rub, "price_ton": price_ton, "method": method, "currency": currency,
         "contact": contact, "comment": comment, "created_at": now,
-        "requisites_text": requisites_text,
+        "requisites_text": requisites_text, "items": items,
     }, worker_chat)
     created_ts = _parse_ts(now)
     return jsonify({
@@ -1097,6 +1261,7 @@ def api_order():
         "requisites_text": requisites_text,
         "payment": payment,
         "message": message,
+        "items_count": len(items),
         "payment_minutes": PAYMENT_MINUTES,
         "created_ts": created_ts,
         "payment_deadline_ts": created_ts + PAYMENT_MINUTES * 60,
@@ -1606,6 +1771,8 @@ def api_worker_me():
             "earned_today": round(sum(float(o["worker_fee_rub"] or 0) for o in done
                                       if _msk_date(o["completed_at"]) == today), 2),
             "avg_fee": round(earned / len(done), 2) if done else 0,
+            "new_count": sum(1 for o in rows if o["status"] in (STATUS_NEW, STATUS_PAID)),
+            "work_count": sum(1 for o in rows if o["status"] == STATUS_WORK),
         },
     })
 
