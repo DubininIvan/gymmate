@@ -98,11 +98,27 @@ TRADER_FEE_PCT = 5.0    # комиссия трейдера
 WITHDRAW_FEE_PCT = 1.0  # комиссия за вывод с биржи
 REFRESH_SEC = 5
 
-# Реквизиты для оплаты
-SBP_PHONE = "+7 928 842 4272"        # СБП, строго Т-Банк
-SBP_BANK = "Т-Банк"
+# Реквизиты для оплаты (выдаются по очереди при создании заявки)
+SBP_PHONE = "+7 928 842 4272"
+SBP_BANK = "Т-Банк / ВТБ"
 SBP_RECIPIENT = "Максим.М."
+SBP_PHONE_2 = "+7 918 357 0006"
+SBP_BANK_2 = "Озон / ВТБ"
 TON_WALLET = "UQB1MdYPbFEvZhB5Ib2-qPgYr7mCOhhQiUv_q6_4pxJICYdh"
+TON_WALLET_2 = "UQAtQhQjiKQYxXxPshe2XX3vy-jgcdrZMp6gOZHjauxa1Ykc"
+
+# Список реквизитов для ротации. type: "sbp" или "crypto".
+# SBP: phone, bank, recipient (необязательно); crypto: network/symbol, address.
+PAYMENT_REQUISITES = [
+    {"id": "sbp-1", "type": "sbp", "method": "СБП", "phone": SBP_PHONE,
+     "bank": SBP_BANK, "recipient": SBP_RECIPIENT},
+    {"id": "sbp-2", "type": "sbp", "method": "СБП", "phone": SBP_PHONE_2,
+     "bank": SBP_BANK_2},
+    {"id": "ton-1", "type": "crypto", "method": "TON", "network": "TON",
+     "symbol": "TON", "address": TON_WALLET},
+    {"id": "ton-2", "type": "crypto", "method": "TON", "network": "TON",
+     "symbol": "TON", "address": TON_WALLET_2},
+]
 
 # Статусы заказа
 STATUS_NEW = "ожидает оплаты"
@@ -532,6 +548,7 @@ def init_db():
         ("base_rub", "REAL"), ("profit_rub", "REAL"), ("worker_fee_rub", "REAL"),
         ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
         ("updated_at", "TEXT"), ("source", "TEXT"),
+        ("requisite_id", "TEXT"), ("requisites_text", "TEXT"),
     ]
     for col, typ in extra_cols:
         if col not in cols:
@@ -664,6 +681,128 @@ def _pick_worker(db):
     return row["id"] if row else None
 
 
+_requisite_lock = threading.Lock()
+
+
+def _requisite_match(req, method_hint):
+    hint = (method_hint or "").strip().lower().replace("ё", "е")
+    if not hint or hint in ("auto", "авто", "любой", "любая"):
+        return True
+    meta = (str(req.get("network") or "") + " " + str(req.get("symbol") or "") +
+            " " + str(req.get("method") or "")).upper()
+    if "сбп" in hint or "sbp" in hint or "руб" in hint or "rub" in hint:
+        return req.get("type") == "sbp"
+    if "крипт" in hint or "crypto" in hint or "wallet" in hint or "кошел" in hint:
+        if "ton" in hint or "тон" in hint:
+            return req.get("type") == "crypto" and "TON" in meta
+        return req.get("type") == "crypto"
+    if "ton" in hint or "тон" in hint:
+        return req.get("type") == "crypto" and "TON" in meta
+    if "usdt" in hint:
+        return req.get("type") == "crypto" and "USDT" in meta
+    return True
+
+
+def _pick_requisite(db, method_hint="auto"):
+    reqs = [r for r in PAYMENT_REQUISITES if r.get("active", True)]
+    if not reqs:
+        return None
+    with _requisite_lock:
+        row = db.execute("SELECT value FROM settings WHERE key=?", ("payment_rotate_idx",)).fetchone()
+        try:
+            seq = int(row["value"]) if row else 0
+        except Exception:
+            seq = 0
+        chosen = None
+        advance = 1
+        for offset in range(len(reqs)):
+            idx = (seq + offset) % len(reqs)
+            if _requisite_match(reqs[idx], method_hint):
+                chosen = reqs[idx]
+                advance = offset + 1
+                break
+        if chosen is None:
+            chosen = reqs[seq % len(reqs)]
+            advance = 1
+        db.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("payment_rotate_idx", str(seq + advance)),
+        )
+    return chosen
+
+
+def _requisite_text(req):
+    if not req:
+        return ""
+    if req.get("type") == "sbp":
+        parts = ["СБП: номер " + str(req.get("phone") or "—")]
+        if req.get("bank"):
+            parts.append("банк " + str(req.get("bank")))
+        if req.get("recipient"):
+            parts.append("получатель " + str(req.get("recipient")))
+        return ", ".join(parts)
+    network = str(req.get("network") or req.get("symbol") or "").strip()
+    prefix = "Крипто" + ((" (" + network + ")") if network else "")
+    return prefix + ": адрес " + str(req.get("address") or "—")
+
+
+def _payment_from_requisite(req, price_rub, price_ton=0.0):
+    if not req:
+        return {}, "", ""
+    text = _requisite_text(req)
+    price_rub = round(float(price_rub or 0), 2)
+    price_ton = round(float(price_ton or 0), 2)
+    if req.get("type") == "sbp":
+        amount = int(round(price_rub))
+        bank = str(req.get("bank") or "")
+        recipient = str(req.get("recipient") or "")
+        phone = str(req.get("phone") or "")
+        payment = {
+            "type": "sbp", "method": "СБП",
+            "title": "СБП — " + (bank or "перевод по номеру"),
+            "currency": "RUB", "amount": amount, "amount_rub": price_rub,
+            "phone": phone, "bank": bank, "recipient": recipient,
+            "requisite_id": req.get("id") or "",
+            "requisites_text": text,
+            "amount_text": f"{amount} ₽",
+        }
+        message = (f"Переведите {amount} ₽ по СБП на номер {phone} (банк {bank}" +
+                   (f", получатель {recipient}" if recipient else "") + ").")
+        return payment, text, message
+    network = str(req.get("network") or req.get("symbol") or "").strip()
+    is_ton = network.upper() == "TON" or str(req.get("method") or "").upper() == "TON"
+    address = str(req.get("address") or "")
+    if is_ton:
+        if price_ton <= 0 and price_rub > 0:
+            r = rates()
+            ton_rub = float(r.get("ton_usd") or 0) * float(r.get("usd_rub") or 0)
+            if ton_rub > 0:
+                price_ton = round(price_rub / ton_rub, 2)
+        amount_ton = round(price_ton, 2)
+        amount_text = f"{amount_ton:.2f}".replace(".", ",") + " TON"
+        payment = {
+            "type": "crypto", "method": "TON", "title": "TON — кошелёк",
+            "currency": "TON", "amount": amount_ton, "amount_rub": price_rub,
+            "network": "TON", "wallet": address, "address": address,
+            "requisite_id": req.get("id") or "",
+            "requisites_text": text, "amount_text": amount_text,
+        }
+        message = f"Переведите {amount_text} на кошелёк {address} (сеть TON)."
+        return payment, text, message
+    label = "Крипто" + ((" (" + network + ")") if network else "")
+    amount_text = f"{int(round(price_rub))} ₽"
+    payment = {
+        "type": "crypto", "method": label, "title": label + " — кошелёк",
+        "currency": network or "CRYPTO", "amount": price_rub, "amount_rub": price_rub,
+        "network": network, "address": address,
+        "requisite_id": req.get("id") or "",
+        "requisites_text": text, "amount_text": amount_text,
+    }
+    message = ("Переведите эквивалент " + amount_text + " на кошелёк " +
+               ((network + " ") if network else "") + address + ".")
+    return payment, text, message
+
+
 def _log_event(db, order_id, actor, action, from_status, to_status, note=""):
     db.execute(
         "INSERT INTO order_events (order_id, at, actor, action, from_status, to_status, note) VALUES (?,?,?,?,?,?,?)",
@@ -739,6 +878,8 @@ def _order_json(row):
     d["completed_ts"] = _parse_ts(d.get("completed_at"))
     d["updated_ts"] = _parse_ts(d.get("updated_at"))
     d["source"] = d.get("source") or "site"
+    d["requisite_id"] = d.get("requisite_id") or ""
+    d["requisites_text"] = d.get("requisites_text") or ""
     return d
 
 
@@ -838,6 +979,8 @@ def _order_notify_text(o):
         "Оплата: " + str(o.get("method") or "—") + " (" + str(o.get("currency") or "") + ")",
         "Клиент: " + str(o.get("contact") or "—"),
     ]
+    if o.get("requisites_text"):
+        lines.append("Реквизиты оплаты: " + str(o.get("requisites_text")))
     if o.get("comment"):
         lines.append("Комментарий: " + str(o.get("comment")))
     lines.append("Создан: " + _fmt_msk(o.get("created_at")))
@@ -899,43 +1042,20 @@ def api_order():
     except (TypeError, ValueError):
         base_ton = price_ton = price_usd = price_rub = 0
     method_raw = (data.get("method") or "").strip()
-    if "TON" in method_raw.upper():
-        method = "TON"
-        currency = "TON"
-    else:
-        method = "СБП"
-        currency = "RUB"
     if not price_usd and price_ton:
         price_usd = round(price_ton * rates().get("ton_usd", 0), 2)
     comment = (data.get("comment") or "").strip()[:500]
 
-    if method == "TON":
-        amount = round(price_ton, 2)
-        payment = {
-            "method": "TON",
-            "title": "TON — кошелёк",
-            "currency": "TON",
-            "amount": amount,
-            "wallet": TON_WALLET,
-        }
-        message = (f"Заказ принят. На оплату отведено {PAYMENT_MINUTES} минут. Переведите {amount} TON на кошелёк {TON_WALLET} — "
-                   "после поступления оплаты с вами свяжутся по указанному контакту.")
-    else:
-        amount = int(round(price_rub))
-        payment = {
-            "method": "СБП",
-            "title": "СБП — Т-Банк",
-            "currency": "RUB",
-            "amount": amount,
-            "phone": SBP_PHONE,
-            "bank": SBP_BANK,
-            "recipient": SBP_RECIPIENT,
-        }
-        message = (f"Заказ принят. На оплату отведено {PAYMENT_MINUTES} минут. Переведите {amount} ₽ по СБП на номер {SBP_PHONE} "
-                   f"(строго Т-Банк, получатель {SBP_RECIPIENT}) — после поступления оплаты "
-                   "с вами свяжутся по указанному контакту.")
-
     db = get_db()
+    requisite = _pick_requisite(db, method_raw or "СБП")
+    if not requisite:
+        db.close()
+        return jsonify({"ok": False, "error": "Нет доступных реквизитов для оплаты"}), 503
+    payment, requisites_text, pay_message = _payment_from_requisite(requisite, price_rub, price_ton)
+    method = payment.get("method") or "СБП"
+    currency = payment.get("currency") or "RUB"
+    message = (f"Заказ принят. На оплату отведено {PAYMENT_MINUTES} минут. " + pay_message +
+               " После поступления оплаты с вами свяжутся по указанному контакту.")
     r = rates()
     ton_rub = r["ton_usd"] * r["usd_rub"]
     base_rub = round(base_ton * ton_rub, 2) if base_ton else round(price_rub / 1.0, 2)
@@ -943,11 +1063,12 @@ def api_order():
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (now, slug, name, model, serial, base_ton,
          price_ton, price_usd, price_rub, currency, contact, method, comment, STATUS_NEW,
-         worker_id, base_rub, profit_rub, 0.0, now),
+         worker_id, base_rub, profit_rub, 0.0, now,
+         requisite.get("id") or "", requisites_text),
     )
     public_id = f"VN-{1000 + oid}"
     db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
@@ -959,6 +1080,7 @@ def api_order():
         "public_id": public_id, "item_name": name, "model": model, "serial": serial,
         "price_rub": price_rub, "price_ton": price_ton, "method": method, "currency": currency,
         "contact": contact, "comment": comment, "created_at": now,
+        "requisites_text": requisites_text,
     }, worker_chat)
     created_ts = _parse_ts(now)
     return jsonify({
@@ -967,6 +1089,7 @@ def api_order():
         "status": STATUS_NEW,
         "method": method,
         "currency": currency,
+        "requisites_text": requisites_text,
         "payment": payment,
         "message": message,
         "payment_minutes": PAYMENT_MINUTES,
@@ -998,6 +1121,7 @@ def api_order_confirm():
             "public_id": row["public_id"], "item_name": row["item_name"], "model": row["model"],
             "serial": row["serial"], "price_rub": row["price_rub"], "price_ton": row["price_ton"],
             "method": row["method"], "currency": row["currency"], "contact": row["contact"],
+            "requisites_text": (row["requisites_text"] if "requisites_text" in row.keys() else "") or "",
             "comment": row["comment"], "created_at": row["created_at"],
         }, worker_chat)
     return jsonify({
@@ -1021,16 +1145,26 @@ def api_bot_order():
         price_rub = 0
     if price_rub <= 0:
         return jsonify({"ok": False, "error": "Неверная цена"}), 400
-    method = (data.get("method") or "СБП").strip()[:60] or "СБП"
+    method_hint = (data.get("method") or "auto").strip()[:60] or "auto"
     comment = (data.get("comment") or "").strip()[:500]
     db = get_db()
+    requisite = _pick_requisite(db, method_hint)
+    if not requisite:
+        db.close()
+        return jsonify({"ok": False, "error": "Нет доступных реквизитов для оплаты"}), 503
+    payment, requisites_text, pay_message = _payment_from_requisite(requisite, price_rub, 0)
+    method = payment.get("method") or "СБП"
+    currency = payment.get("currency") or "RUB"
+    message = (f"На оплату отведено {PAYMENT_MINUTES} минут. " + pay_message +
+               " После поступления оплаты с вами свяжутся по указанному контакту.")
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, source)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (now, "telegram-bot", name, "", "", 0, 0, 0, price_rub, "RUB", contact, method,
-         comment, STATUS_NEW, worker_id, 0.0, price_rub, 0.0, now, "bot"),
+        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, source, requisite_id, requisites_text)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (now, "telegram-bot", name, "", "", 0, 0, 0, price_rub, currency, contact, method,
+         comment, STATUS_NEW, worker_id, 0.0, price_rub, 0.0, now, "bot",
+         requisite.get("id") or "", requisites_text),
     )
     public_id = f"VN-{1000 + oid}"
     db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
@@ -1040,10 +1174,16 @@ def api_bot_order():
     db.close()
     _notify_new_order({
         "public_id": public_id, "item_name": name, "model": "", "serial": "",
-        "price_rub": price_rub, "price_ton": 0, "method": method, "currency": "RUB",
+        "price_rub": price_rub, "price_ton": 0, "method": method, "currency": currency,
         "contact": contact, "comment": comment, "created_at": now,
+        "requisites_text": requisites_text,
     }, worker_chat)
-    return jsonify({"ok": True, "order_id": public_id, "price_rub": price_rub, "status": STATUS_NEW})
+    return jsonify({
+        "ok": True, "order_id": public_id, "price_rub": price_rub,
+        "status": STATUS_NEW, "method": method, "currency": currency,
+        "requisites_text": requisites_text, "payment": payment,
+        "message": message, "payment_minutes": PAYMENT_MINUTES,
+    })
 
 
 @app.get("/api/orders")
@@ -1540,6 +1680,7 @@ def api_worker_order_update():
             "public_id": row["public_id"], "item_name": row["item_name"], "model": row["model"],
             "serial": row["serial"], "price_rub": row["price_rub"], "price_ton": row["price_ton"],
             "method": row["method"], "currency": row["currency"], "contact": row["contact"],
+            "requisites_text": (row["requisites_text"] if "requisites_text" in row.keys() else "") or "",
             "comment": row["comment"], "created_at": row["created_at"],
         }, action, w["name"], note)
     except Exception:

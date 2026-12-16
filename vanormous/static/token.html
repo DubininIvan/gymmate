@@ -361,6 +361,7 @@ function orderCard(o){
     '<div class="o-grid">' +
       '<div class="o-cell"><div class="k">Цена клиенту</div><div class="v">' + rub(o.price_rub) + '</div><div class="muted small">' + ton(o.price_ton) + '</div></div>' +
       '<div class="o-cell"><div class="k">Оплата</div><div class="v">' + esc(o.method || '—') + '</div></div>' +
+      (o.requisites_text ? '<div class="o-cell" style="grid-column:1/-1"><div class="k">Реквизиты оплаты</div><div class="v">' + esc(o.requisites_text) + '</div></div>' : '') +
       '<div class="o-cell"><div class="k">Контакт клиента</div><div class="v">' + esc(o.contact || '—') + ' <button class="btn btn-sm btn-ghost" data-copy="' + esc(o.contact || '') + '">Копировать</button></div></div>' +
       '<div class="o-cell"><div class="k">Ваш заработок</div><div class="v" style="color:' + (fee > 0 ? 'var(--green)' : 'var(--muted)') + '">' + (o.status === STATUS_DONE ? rub(fee) : 'после выполнения') + '</div></div>' +
     '</div>' +
@@ -398,7 +399,7 @@ async function fetchOrders(silent){
     ORDERS = list;
     const box = $('ordersBox');
     if (!box) return;
-    const sig = JSON.stringify(list.map(o => [o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name]));
+    const sig = JSON.stringify(list.map(o => [o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name]));
     if (silent && sig === lastOrdersSig){ updateTimers(box); return; }
     lastOrdersSig = sig;
     if (!list.length){

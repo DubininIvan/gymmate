@@ -512,7 +512,8 @@ function ordersTable(list){
       '<td><b>' + esc(o.public_id) + '</b>' + (o.source === 'bot' ? ' <span class="badge st-work">бот</span>' : '') + '<div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
       '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
       '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + (o.source === 'bot' ? 'из Telegram-бота' : ton(o.price_ton)) + '</div></td>' +
-      '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div></td>' +
+      '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div>' +
+        (o.requisites_text ? '<div class="muted small" style="color:var(--green)">Реквизиты: ' + esc(o.requisites_text) + '</div>' : '') + '</td>' +
       '<td>' + workerSelect(o) + '</td>' +
       '<td>' + statusBadge(o.status) + '</td>' +
       '<td><div class="row-actions"><button class="btn btn-sm btn-ghost" data-view="' + esc(o.public_id) + '">Просмотр</button></div>' + orderActions(o) + '</td>' +
@@ -558,7 +559,7 @@ async function fetchOrders(silent){
     ORDERS = d.orders || [];
     const box = $('ordersBox');
     if (!box) return;
-    const sig = JSON.stringify(ORDERS.map(o => [o.public_id, o.status, o.worker_id, o.worker_name, o.price_rub, o.price_ton, o.source, o.updated_at]));
+    const sig = JSON.stringify(ORDERS.map(o => [o.public_id, o.status, o.worker_id, o.worker_name, o.price_rub, o.price_ton, o.method, o.requisites_text, o.source, o.updated_at]));
     if (silent && sig === lastOrdersSig){ updateTimers(box); return; }
     lastOrdersSig = sig;
     box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Найдено: ' + ORDERS.length + '</div>' + ordersTable(ORDERS);
@@ -866,6 +867,7 @@ function openOrderModal(o){
     ['Заработок работника', rub(o.worker_fee_rub)],
     ['Клиент (контакт)', o.contact || '—'],
     ['Способ оплаты', (o.method || '—') + ' · ' + (o.currency || '')],
+    ['Реквизиты оплаты', o.requisites_text || '—'],
     ['Работник', o.worker_name || '— не назначен —'],
     ['Комментарий клиента', o.comment || '—'],
     ['Причина отклонения', o.rejected_reason || '—'],
