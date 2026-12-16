@@ -15,14 +15,14 @@
    НАСТРОЙКИ — ЗАПОЛНИ ЭТИ ДАННЫЕ
 ========= */
 const BOT_TOKEN = "ВСТАВЬ_ТОКЕН_БОТА";
-const WEBHOOK_SECRET = "Vanormos_secret_2026_abc123";
+const WEBHOOK_SECRET = "vano_wh_9f3c7a1e5b2d4086c4e7";
 const ADMIN_CHAT_ID = "ВСТАВЬ_СВОЙ_TELEGRAM_ID";
 
 // Сайт: каталог + приём заказов в админку (/api/bot/order)
 const CATALOG_URL = "https://vanormous.onrender.com";
 
 // Рабочий юзернейм поддержки, без @
-const SUPPORT_USERNAME = "ВСТАВЬ_РАБОЧИЙ_ЮЗЕРНЕЙМ";
+const SUPPORT_USERNAME = "vaniter";
 
 /* =========
    ТОВАРЫ И ЦЕНЫ (В РУБЛЯХ)
