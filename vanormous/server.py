@@ -504,7 +504,7 @@ def init_db():
         ("serial", "TEXT"), ("base_ton", "REAL"), ("worker_id", "INTEGER"),
         ("base_rub", "REAL"), ("profit_rub", "REAL"), ("worker_fee_rub", "REAL"),
         ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
-        ("updated_at", "TEXT"),
+        ("updated_at", "TEXT"), ("source", "TEXT"),
     ]
     for col, typ in extra_cols:
         if col not in cols:
@@ -711,6 +711,7 @@ def _order_json(row):
     d["taken_ts"] = _parse_ts(d.get("taken_at"))
     d["completed_ts"] = _parse_ts(d.get("completed_at"))
     d["updated_ts"] = _parse_ts(d.get("updated_at"))
+    d["source"] = d.get("source") or "site"
     return d
 
 
@@ -978,6 +979,44 @@ def api_order_confirm():
         "status": STATUS_PAID,
         "message": "Спасибо! Мы проверим поступление средств и свяжемся с вами по указанному контакту.",
     })
+
+
+@app.post("/api/bot/order")
+def api_bot_order():
+    data = request.get_json(force=True, silent=True) or {}
+    name = (data.get("item_name") or "").strip()[:200]
+    contact = (data.get("contact") or "").strip()[:200]
+    if not name or len(contact) < 2:
+        return jsonify({"ok": False, "error": "Укажите товар и контакт"}), 400
+    try:
+        price_rub = float(data.get("price_rub") or 0)
+    except (TypeError, ValueError):
+        price_rub = 0
+    if price_rub <= 0:
+        return jsonify({"ok": False, "error": "Неверная цена"}), 400
+    method = (data.get("method") or "СБП").strip()[:60] or "СБП"
+    comment = (data.get("comment") or "").strip()[:500]
+    db = get_db()
+    worker_id = _pick_worker(db)
+    now = datetime.now().isoformat(timespec="seconds")
+    oid = db.insert_id(
+        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, source)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (now, "telegram-bot", name, "", "", 0, 0, 0, price_rub, "RUB", contact, method,
+         comment, STATUS_NEW, worker_id, 0.0, price_rub, 0.0, now, "bot"),
+    )
+    public_id = f"VN-{1000 + oid}"
+    db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
+    _log_event(db, oid, "Telegram-бот", "created", "", STATUS_NEW, "Заказ из Telegram-бота")
+    db.commit()
+    worker_chat = _worker_chat_id(db, worker_id)
+    db.close()
+    _notify_new_order({
+        "public_id": public_id, "item_name": name, "model": "", "serial": "",
+        "price_rub": price_rub, "price_ton": 0, "method": method, "currency": "RUB",
+        "contact": contact, "comment": comment, "created_at": now,
+    }, worker_chat)
+    return jsonify({"ok": True, "order_id": public_id, "price_rub": price_rub, "status": STATUS_NEW})
 
 
 @app.get("/api/orders")

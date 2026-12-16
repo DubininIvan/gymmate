@@ -473,9 +473,9 @@ function ordersTable(list){
   if (!list.length) return '<div class="empty">Заявок нет</div>';
   const rows = list.map(o =>
     '<tr>' +
-      '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
+      '<td><b>' + esc(o.public_id) + '</b>' + (o.source === 'bot' ? ' <span class="badge st-work">бот</span>' : '') + '<div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
       '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
-      '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
+      '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + (o.source === 'bot' ? 'из Telegram-бота' : ton(o.price_ton)) + '</div></td>' +
       '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div></td>' +
       '<td>' + workerSelect(o) + '</td>' +
       '<td>' + statusBadge(o.status) + '</td>' +
@@ -806,6 +806,7 @@ function openOrderModal(o){
     ['Номер', o.public_id],
     ['Статус', null, statusBadge(o.status)],
     ['Товар', o.item_name],
+    ['Источник', o.source === 'bot' ? 'Telegram-бот' : 'Сайт'],
     ['Модель', o.model || '—'],
     ['Номер подарка', o.serial ? '#' + o.serial : '—'],
     ['Коллекция (slug)', o.slug || '—'],
