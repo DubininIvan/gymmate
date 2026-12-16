@@ -33,7 +33,11 @@ header{position:fixed;top:0;left:0;right:0;width:100%;z-index:100;background:var
 .rates b{color:var(--text);font-weight:600}
 main{max-width:1200px;margin:0 auto;padding:16px 16px 10px}
 .view{display:none}
-.view.active{display:block}
+.view.active{display:block;animation:viewIn .34s cubic-bezier(.22,.85,.32,1) both}
+@keyframes viewIn{
+  from{opacity:0;transform:translateY(14px) scale(.992)}
+  to{opacity:1;transform:none}
+}
 .hero{background:linear-gradient(135deg,rgba(139,92,246,.18),rgba(56,189,248,.06));
   border:1px solid rgba(139,92,246,.35);border-radius:16px;padding:14px 16px;margin-bottom:14px;
   display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -215,8 +219,10 @@ button:disabled{opacity:.55;cursor:default}
   opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .topnav{display:flex;gap:8px;max-width:1200px;margin:10px auto 0;overflow-x:auto;padding-bottom:2px}
-.nav-btn{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-size:13px;padding:8px 12px;border-radius:10px;white-space:nowrap}
-.nav-btn.active{background:rgba(139,92,246,.22);border-color:var(--accent);color:#fff}
+.nav-btn{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-size:13px;padding:8px 12px;border-radius:10px;white-space:nowrap;
+  transition:background .22s ease,border-color .22s ease,color .22s ease,transform .15s ease,box-shadow .22s ease}
+.nav-btn:active{transform:scale(.96)}
+.nav-btn.active{background:rgba(139,92,246,.22);border-color:var(--accent);color:#fff;box-shadow:0 4px 14px rgba(139,92,246,.25)}
 .nav-badge{display:inline-block;min-width:18px;text-align:center;background:var(--accent);color:#fff;border-radius:9px;font-size:11px;padding:1px 5px;margin-left:4px}
 .lot-actions{display:flex;gap:6px;margin:8px 10px 10px}
 .lot-actions .buy{flex:1;margin:0}
@@ -268,7 +274,8 @@ button:disabled{opacity:.55;cursor:default}
   100%{transform:translateX(70%) rotate(8deg);opacity:0}
 }
 @media (prefers-reduced-motion:reduce){
-  .card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img,.card .thumb::after,.lot-img::after{animation:none!important}
+  .card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img,.card .thumb::after,.lot-img::after,.view.active{animation:none!important}
+  .nav-btn{transition:none!important}
 }
 @media(max-width:480px){
   .grid{grid-template-columns:repeat(2,1fr);gap:9px}
