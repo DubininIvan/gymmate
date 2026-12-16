@@ -18,10 +18,10 @@
 html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   font-size:16px;line-height:1.45}
-body{padding-bottom:40px}
-header{position:sticky;top:0;z-index:30;background:rgba(11,13,26,.94);
-  backdrop-filter:blur(14px);border-bottom:1px solid var(--line);
-  padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
+body{padding-bottom:40px;padding-top:70px}
+header{position:fixed;top:0;left:0;right:0;width:100%;z-index:60;background:rgba(11,13,26,.97);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);
+  padding:calc(12px + env(safe-area-inset-top)) 16px 12px;box-shadow:0 4px 18px rgba(0,0,0,.28)}
 .hrow{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1200px;margin:0 auto}
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.3px;cursor:pointer}
 .logo .ic{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;
@@ -327,6 +327,17 @@ const $ = id => document.getElementById(id);
 const PAGE_SIZE = 24;
 const REFRESH_MS = 5000;
 
+function syncHeaderSpace(){
+  const h = document.querySelector('header');
+  if (h) document.body.style.paddingTop = h.offsetHeight + 'px';
+}
+window.addEventListener('resize', syncHeaderSpace);
+if (window.ResizeObserver){
+  const hdr = document.querySelector('header');
+  if (hdr) new ResizeObserver(syncHeaderSpace).observe(hdr);
+}
+syncHeaderSpace();
+
 let catalog = [];
 let page = 1;
 let view = 'catalog';
@@ -406,6 +417,35 @@ function renderCatalog(){
   });
 }
 
+function patchCatalogView(){
+  const arr = filteredSorted();
+  const totalPages = Math.max(1, Math.ceil(arr.length / PAGE_SIZE));
+  if (page > totalPages) page = totalPages;
+  const slice = arr.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
+  const cards = Array.from($('grid').querySelectorAll('.card'));
+  const same = cards.length === slice.length && cards.length > 0 &&
+    cards.every((el, i) => el.dataset.slug === slice[i].slug);
+  if (!same){ renderCatalog(); return; }
+  $('empty').style.display = 'none';
+  $('pager').style.display = arr.length > PAGE_SIZE ? 'flex' : 'none';
+  $('pageInfo').textContent = 'Стр. ' + page + ' из ' + totalPages + ' · всего ' + arr.length;
+  slice.forEach((it, i) => {
+    const el = cards[i];
+    const f = it.fees || {};
+    const chg = el.querySelector('.chg');
+    if (chg){
+      const cls = 'chg ' + chgClass(it.change);
+      if (chg.className !== cls) chg.className = cls;
+      const ct = chgText(it.change);
+      if (chg.textContent !== ct) chg.textContent = ct;
+    }
+    const setText = (sel, val) => { const n = el.querySelector(sel); if (n && n.textContent !== val) n.textContent = val; };
+    setText('.sub', 'лоты от floor ' + fmtNum(it.floor_ton, 2) + ' TON');
+    setText('.price-rub', fmtNum(f.total_rub) + ' ₽');
+    setText('.price-sec', '≈ ' + fmtNum(f.total_ton, 2) + ' TON');
+  });
+}
+
 async function loadCatalog(silent){
   try {
     const r = await fetch('/api/catalog', {cache:'no-store'});
@@ -418,7 +458,7 @@ async function loadCatalog(silent){
     }
     $('upd').className = 'upd';
     $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + (data.updated_text || '—');
-    renderCatalog();
+    if (silent) patchCatalogView(); else renderCatalog();
   } catch (e){
     if (!silent){
       $('upd').className = 'upd err';
@@ -547,13 +587,41 @@ function renderLots(){
   $('lotsEmpty').style.display = 'none';
   grid.innerHTML = items.map(lotCard).join('');
   grid.querySelectorAll('.lot').forEach(el => {
-    const it = items.find(x => x.id === el.dataset.id);
-    if (!it) return;
-    el.querySelector('.lot-img').onclick = () => openLot(it);
-    el.querySelector('.lot-body').onclick = () => openLot(it);
-    el.querySelector('.buy').onclick = (e) => { e.stopPropagation(); openOrder(it); };
+    const getId = () => el.dataset.id;
+    const getItem = () => (lotsState.items || []).find(x => x.id === getId());
+    el.querySelector('.lot-img').onclick = () => { const it = getItem(); if (it) openLot(it); };
+    el.querySelector('.lot-body').onclick = () => { const it = getItem(); if (it) openLot(it); };
+    el.querySelector('.buy').onclick = (e) => { e.stopPropagation(); const it = getItem(); if (it) openOrder(it); };
   });
   $('moreBtn').style.display = lotsState.nextCursor && !lotsState.lookup ? 'block' : 'none';
+}
+
+function patchLotsView(){
+  const grid = $('lotsGrid');
+  const items = lotsState.items || [];
+  const els = Array.from(grid.querySelectorAll('.lot'));
+  if (!els.length){ renderLots(); return; }
+  if (els.length !== items.length || els.some((el, i) => el.dataset.id !== items[i].id)){ renderLots(); return; }
+  items.forEach((it, i) => {
+    const el = els[i];
+    const p = it.price || {}, md = it.model || {}, bd = it.backdrop || {};
+    const imgEl = el.querySelector('.lot-img');
+    if (imgEl && it.colors) imgEl.setAttribute('style', tgVars(it.colors));
+    const modelEl = el.querySelector('.lot-model');
+    if (modelEl){
+      const mh = esc(md.name || '—') + (md.rarity ? '<span class="rarity">' + esc(md.rarity) + '%</span>' : '');
+      if (modelEl.innerHTML !== mh) modelEl.innerHTML = mh;
+    }
+    const subEl = el.querySelector('.lot-sub');
+    if (subEl){
+      const st = 'фон: ' + (bd.name || '—') + (bd.rarity ? ' · ' + bd.rarity + '%' : '');
+      if (subEl.textContent !== st) subEl.textContent = st;
+    }
+    const prEl = el.querySelector('.lot-price');
+    if (prEl){ const t = fmtNum(p.total_rub) + ' ₽'; if (prEl.textContent !== t) prEl.textContent = t; }
+    const secEl = el.querySelector('.lot-sec');
+    if (secEl){ const t = '≈ ' + fmtNum(p.total_ton, 2) + ' TON'; if (secEl.textContent !== t) secEl.textContent = t; }
+  });
 }
 
 async function loadLots(reset){
@@ -591,12 +659,20 @@ async function refreshLots(){
     const d = await r.json();
     if (!d.ok) return;
     const fresh = d.items || [];
+    const sig = x => JSON.stringify([
+      x.price ? [x.price.total_rub, x.price.total_ton] : null,
+      x.model ? [x.model.name, x.model.rarity] : null,
+      x.backdrop ? [x.backdrop.name, x.backdrop.rarity] : null,
+      x.colors || null
+    ]);
     let changed = false;
     fresh.forEach(f => {
       const idx = lotsState.items.findIndex(x => x.id === f.id);
-      if (idx >= 0){ lotsState.items[idx] = f; changed = true; }
+      if (idx >= 0 && sig(lotsState.items[idx]) !== sig(f)){
+        lotsState.items[idx] = f; changed = true;
+      }
     });
-    if (changed) renderLots();
+    if (changed) patchLotsView();
     $('upd').className = 'upd';
     $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + (d.updated_text || '—');
   } catch (e){ /* тихо, попробуем в следующий раз */ }

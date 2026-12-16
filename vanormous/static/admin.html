@@ -325,10 +325,16 @@ function enterApp(){
 }
 
 /* ============ НАВИГАЦИЯ ============ */
+let lastBadges = {};
+let lastNavSig = '';
 function renderNav(badges){
-  badges = badges || {};
+  if (badges !== undefined) lastBadges = badges || {};
+  const bd = lastBadges || {};
+  const sig = TAB + '|' + JSON.stringify(bd);
+  if (sig === lastNavSig) return;
+  lastNavSig = sig;
   $('tabs').innerHTML = TABS.map(([id, label]) => {
-    const b = badges[id] ? '<span class="tab-badge">' + badges[id] + '</span>' : '';
+    const b = bd[id] ? '<span class="tab-badge">' + bd[id] + '</span>' : '';
     return '<button data-tab="' + id + '" class="' + (TAB === id ? 'on' : '') + '">' + esc(label) + b + '</button>';
   }).join('');
   $('tabs').querySelectorAll('button').forEach(b => {
@@ -348,12 +354,19 @@ function loadTab(){
 }
 
 /* ============ ОБЗОР ============ */
-async function loadOverview(){
+let lastOverviewSig = '';
+async function loadOverview(silent){
   try {
     const d = await api('/api/admin/overview');
     renderNav({ orders: (d.counts.new + d.counts.paid + d.counts.work) || '' });
+    const sig = JSON.stringify({
+      c: d.counts, m: d.money, w: d.workers, t: d.top, rates: d.rates,
+      r: (d.recent || []).map(o => [o.public_id, o.status, o.worker_name, o.updated_at])
+    });
+    if (silent && sig === lastOverviewSig) return;
+    lastOverviewSig = sig;
     renderOverview(d);
-  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ if (!silent) $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 function renderOverview(d){
   const c = d.counts, m = d.money;
@@ -403,12 +416,30 @@ function renderOverview(d){
 }
 
 /* ============ ЗАЯВКИ ============ */
+let lastWorkersSig = '';
 async function loadWorkersList(){
   try {
     const d = await api('/api/admin/workers');
     WORKERS = d.workers || [];
+    lastWorkersSig = JSON.stringify(WORKERS);
   } catch(e){ WORKERS = []; }
   return WORKERS;
+}
+async function refreshWorkersSilent(){
+  try {
+    const d = await api('/api/admin/workers');
+    const list = d.workers || [];
+    const sig = JSON.stringify(list);
+    if (sig === lastWorkersSig) return;
+    if (TAB !== 'workers' || !$('nwName')) return;
+    WORKERS = list;
+    lastWorkersSig = sig;
+    const nameVal = $('nwName').value;
+    const shareVal = $('nwShare') ? $('nwShare').value : '';
+    await loadWorkers();
+    if ($('nwName')) $('nwName').value = nameVal;
+    if ($('nwShare')) $('nwShare').value = shareVal;
+  } catch(e){}
 }
 
 function orderActions(o){
@@ -516,7 +547,8 @@ async function loadOrders(){
   $('fWorker').onchange = () => { FILTERS.worker_id = $('fWorker').value; fetchOrders(); };
   fetchOrders();
 }
-async function fetchOrders(){
+let lastOrdersSig = '';
+async function fetchOrders(silent){
   try {
     const params = new URLSearchParams();
     if (FILTERS.status) params.set('status', FILTERS.status);
@@ -526,10 +558,13 @@ async function fetchOrders(){
     ORDERS = d.orders || [];
     const box = $('ordersBox');
     if (!box) return;
+    const sig = JSON.stringify(ORDERS.map(o => [o.public_id, o.status, o.worker_id, o.worker_name, o.price_rub, o.price_ton, o.source, o.updated_at]));
+    if (silent && sig === lastOrdersSig){ updateTimers(box); return; }
+    lastOrdersSig = sig;
     box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Найдено: ' + ORDERS.length + '</div>' + ordersTable(ORDERS);
     bindOrderActions(box);
     updateTimers(box);
-  } catch(e){ const box = $('ordersBox'); if (box) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ const box = $('ordersBox'); if (box && !silent) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
 /* ============ ВЫПОЛНЕННЫЕ ============ */
@@ -541,13 +576,19 @@ async function loadDone(){
   $('doneQ').oninput = () => { DONE_Q = $('doneQ').value; fetchDone(); };
   fetchDone();
 }
-async function fetchDone(){
+let lastDoneSig = '';
+async function fetchDone(silent){
   try {
     const d = await api('/api/admin/orders?status=' + encodeURIComponent(STATUS_DONE));
     let list = d.orders || [];
     const q = DONE_Q.trim().toLowerCase();
     if (q) list = list.filter(o => (String(o.public_id) + ' ' + (o.item_name || '') + ' ' + (o.contact || '') + ' ' + (o.worker_name || '') + ' ' + (o.model || '')).toLowerCase().includes(q));
     ORDERS = list;
+    const box = $('doneBox');
+    if (!box) return;
+    const sig = JSON.stringify(list.map(o => [o.public_id, o.status, o.updated_at, o.completed_ts, o.worker_name, o.price_rub, o.profit_rub, o.worker_fee_rub, o.source]));
+    if (silent && sig === lastDoneSig){ updateTimers(box); return; }
+    lastDoneSig = sig;
     const sumRev = list.reduce((s, o) => s + Number(o.price_rub || 0), 0);
     const sumProfit = list.reduce((s, o) => s + Number(o.profit_rub || 0), 0);
     const sumFee = list.reduce((s, o) => s + Number(o.worker_fee_rub || 0), 0);
@@ -564,7 +605,7 @@ async function fetchDone(){
         '<td><button class="btn btn-sm btn-ghost" data-view="' + esc(o.public_id) + '">Просмотр</button></td>' +
       '</tr>'
     ).join('');
-    $('doneBox').innerHTML =
+    box.innerHTML =
       '<div class="cards">' +
         '<div class="stat green"><div class="lbl">Выполнено заказов</div><div class="val">' + list.length + '</div></div>' +
         '<div class="stat green"><div class="lbl">Сумма заказов</div><div class="val">' + rub(sumRev) + '</div></div>' +
@@ -574,9 +615,9 @@ async function fetchDone(){
       (list.length
         ? '<div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>№</th><th>Товар</th><th>Клиент</th><th>Работник</th><th class="num">Цена</th><th class="num">Прибыль</th><th class="num">Заработок</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         : '<div class="empty">Выполненных заявок пока нет</div>');
-    bindOrderActions($('doneBox'));
-    updateTimers($('doneBox'));
-  } catch(e){ $('doneBox').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+    bindOrderActions(box);
+    updateTimers(box);
+  } catch(e){ const box = $('doneBox'); if (box && !silent) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
 /* ============ СОТРУДНИКИ ============ */
@@ -679,9 +720,13 @@ async function loadWorkers(){
 }
 
 /* ============ ФИНАНСЫ ============ */
-async function loadFinance(){
+let lastFinanceSig = '';
+async function loadFinance(silent){
   try {
     const d = await api('/api/admin/finance');
+    const sig = JSON.stringify(d);
+    if (silent && sig === lastFinanceSig) return;
+    lastFinanceSig = sig;
     const t = d.totals;
     const cards = [
       ['Выручка (выполненные)', rub(t.revenue), 'green'],
@@ -703,7 +748,7 @@ async function loadFinance(){
       '<div class="cards">' + cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('') + '</div>' +
       '<div class="panel"><h3>По сотрудникам</h3><div class="tbl-wrap"><table><thead><tr><th>Сотрудник</th><th class="num">Доля</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработал</th></tr></thead><tbody>' + (byWorker || '<tr><td colspan="6" class="muted">Нет данных</td></tr>') + '</tbody></table></div></div>' +
       '<div class="panel"><h3>По дням (14 дней)</h3><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th class="num">Выполнено</th><th class="num">Выручка</th><th class="num">Прибыль</th><th class="num">Заработок</th></tr></thead><tbody>' + (days || '') + '</tbody></table></div></div>';
-  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ if (!silent) $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
 /* ============ КАТАЛОГ ============ */
@@ -884,7 +929,11 @@ setInterval(() => {
   const ae = document.activeElement;
   if (ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) return;
   if ($('modal').classList.contains('show')) return;
-  if (['overview', 'orders', 'done', 'workers', 'finance'].includes(TAB)) loadTab();
+  if (TAB === 'overview') loadOverview(true);
+  else if (TAB === 'orders') fetchOrders(true);
+  else if (TAB === 'done') fetchDone(true);
+  else if (TAB === 'workers') refreshWorkersSilent();
+  else if (TAB === 'finance') loadFinance(true);
 }, 10000);
 </script>
 </body>

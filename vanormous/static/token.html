@@ -295,10 +295,16 @@ function enterApp(){
   loadTab();
 }
 
+let lastBadges = {};
+let lastNavSig = '';
 function renderNav(badges){
-  badges = badges || {};
+  if (badges !== undefined) lastBadges = badges || {};
+  const bd = lastBadges || {};
+  const sig = TAB + '|' + JSON.stringify(bd);
+  if (sig === lastNavSig) return;
+  lastNavSig = sig;
   $('tabs').innerHTML = TABS.map(([id, label]) => {
-    const b = badges[id] ? '<span class="tab-badge">' + badges[id] + '</span>' : '';
+    const b = bd[id] ? '<span class="tab-badge">' + bd[id] + '</span>' : '';
     return '<button data-tab="' + id + '" class="' + (TAB === id ? 'on' : '') + '">' + esc(label) + b + '</button>';
   }).join('');
   $('tabs').querySelectorAll('button').forEach(b => {
@@ -306,12 +312,14 @@ function renderNav(badges){
   });
 }
 
-async function refreshHeader(){
+let lastWhoSig = '';
+async function refreshHeader(silent){
   try {
     const d = await api('/api/worker/me');
     WORKER = d.worker;
     const s = d.stats;
-    $('who').innerHTML = '<b>' + esc(WORKER.name) + '</b><br>доля ' + fmt(WORKER.share_pct, 1) + '% · заработано ' + rub(s.earned_total);
+    const whoHtml = '<b>' + esc(WORKER.name) + '</b><br>доля ' + fmt(WORKER.share_pct, 1) + '% · заработано ' + rub(s.earned_total);
+    if (whoHtml !== lastWhoSig){ lastWhoSig = whoHtml; $('who').innerHTML = whoHtml; }
     let newCount = 0, workCount = 0;
     try {
       const dn = await api('/api/worker/orders?tab=new');
@@ -376,23 +384,29 @@ async function loadOrders(){
   fetchOrders();
 }
 
-async function fetchOrders(){
+let lastOrdersSig = '';
+async function fetchOrders(silent){
+  const tab = TAB;
   try {
-    const d = await api('/api/worker/orders?tab=' + encodeURIComponent(TAB));
+    const d = await api('/api/worker/orders?tab=' + encodeURIComponent(tab));
+    if (TAB !== tab) return;
     let list = d.orders || [];
-    if (TAB === 'done' && DONE_Q.trim()){
+    if (tab === 'done' && DONE_Q.trim()){
       const q = DONE_Q.trim().toLowerCase();
       list = list.filter(o => (String(o.public_id) + ' ' + (o.item_name || '') + ' ' + (o.contact || '') + ' ' + (o.model || '')).toLowerCase().includes(q));
     }
     ORDERS = list;
     const box = $('ordersBox');
     if (!box) return;
+    const sig = JSON.stringify(list.map(o => [o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name]));
+    if (silent && sig === lastOrdersSig){ updateTimers(box); return; }
+    lastOrdersSig = sig;
     if (!list.length){
-      const empt = { new: 'Новых заявок нет', work: 'Нет заявок в работе', done: 'Выполненных заявок пока нет', rejected: 'Отклонённых заявок нет' }[TAB] || 'Заявок нет';
+      const empt = { new: 'Новых заявок нет', work: 'Нет заявок в работе', done: 'Выполненных заявок пока нет', rejected: 'Отклонённых заявок нет' }[tab] || 'Заявок нет';
       box.innerHTML = '<div class="empty">' + empt + '</div>';
       return;
     }
-    if (TAB === 'done'){
+    if (tab === 'done'){
       const sumRev = list.reduce((s, o) => s + Number(o.price_rub || 0), 0);
       const sumFee = list.reduce((s, o) => s + Number(o.worker_fee_rub || 0), 0);
       const rows = list.map(o =>
@@ -418,7 +432,7 @@ async function fetchOrders(){
     box.querySelectorAll('[data-wact]').forEach(b => b.onclick = () => workerAction(b));
     box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
     updateTimers(box);
-  } catch(e){ const box = $('ordersBox'); if (box) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ const box = $('ordersBox'); if (box && !silent) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
 async function workerAction(b){
@@ -440,9 +454,14 @@ async function workerAction(b){
   } catch(e){ toast(e.message); b.disabled = false; }
 }
 
-async function loadEarnings(){
+let lastEarningsSig = '';
+async function loadEarnings(silent){
   try {
     const d = await api('/api/worker/stats');
+    if (TAB !== 'earnings') return;
+    const sig = JSON.stringify(d);
+    if (silent && sig === lastEarningsSig) return;
+    lastEarningsSig = sig;
     const t = d.totals;
     const cards = [
       ['Заработано всего', rub(t.earned_total), 'green'],
@@ -468,7 +487,7 @@ async function loadEarnings(){
       '<div class="cards">' + cards.map(x => '<div class="stat ' + x[2] + '"><div class="lbl">' + esc(x[0]) + '</div><div class="val">' + (typeof x[1] === 'number' ? x[1] : esc(x[1])) + '</div></div>').join('') + '</div>' +
       '<div class="panel"><h3>Заработок за 14 дней</h3><div class="chart">' + chart + '</div></div>' +
       '<div class="panel"><h3>По дням</h3><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th class="num">Заказов</th><th class="num">Сумма заказов</th><th class="num">Заработано</th></tr></thead><tbody>' + (days || '<tr><td colspan="4" class="muted">Пока нет выполненных заказов</td></tr>') + '</tbody></table></div></div>';
-  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ if (!silent) $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 
 /* ============ ЗАПУСК ============ */
@@ -524,8 +543,9 @@ setInterval(() => {
   if (!appVisible || document.hidden) return;
   const ae = document.activeElement;
   if (ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) return;
-  refreshHeader();
-  loadTab();
+  refreshHeader(true);
+  if (TAB === 'earnings') loadEarnings(true);
+  else fetchOrders(true);
 }, 9000);
 </script>
 </body>
