@@ -13,7 +13,7 @@
 html,body{margin:0;padding:0}
 body{background:radial-gradient(900px 500px at 15% -10%, rgba(139,92,246,.22), transparent 60%),
   radial-gradient(800px 500px at 100% 0%, rgba(59,130,246,.12), transparent 55%), var(--bg);
-  color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;min-height:100vh}
+  color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;min-height:100vh;padding-top:96px}
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
 input,select,textarea{font-family:inherit;font-size:14px;background:var(--card2);border:1px solid var(--line);
   color:var(--text);border-radius:10px;padding:10px 12px;outline:none}
@@ -32,7 +32,8 @@ a{color:var(--accent2)}
 .err{color:var(--red);font-size:12.5px;min-height:16px;margin-top:8px}
 
 /* header */
-header{position:sticky;top:0;z-index:20;background:rgba(8,9,24,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header{position:fixed;top:0;left:0;right:0;width:100%;z-index:50;background:rgba(8,9,24,.98);
+  border-bottom:1px solid var(--line);box-shadow:0 4px 18px rgba(0,0,0,.25);padding-top:env(safe-area-inset-top)}
 .hrow{display:flex;align-items:center;gap:14px;padding:12px 0;flex-wrap:wrap}
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}
 .logo small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
@@ -188,6 +189,27 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 
 <script>
 const $ = id => document.getElementById(id);
+function syncHeaderSpace(){
+  const h = document.querySelector('header');
+  if (h) document.body.style.paddingTop = h.offsetHeight + 'px';
+}
+window.addEventListener('resize', syncHeaderSpace);
+if (window.ResizeObserver){
+  const hdr = document.querySelector('header');
+  if (hdr) new ResizeObserver(syncHeaderSpace).observe(hdr);
+}
+function withPreservedScroll(fn){
+  const x = window.scrollX, y = window.scrollY;
+  fn();
+  if (window.scrollY !== y || window.scrollX !== x){
+    window.scrollTo(x, y);
+    requestAnimationFrame(() => { if (window.scrollY !== y || window.scrollX !== x) window.scrollTo(x, y); });
+  }
+}
+function setHTML(el, html){
+  if (!el) return;
+  withPreservedScroll(() => { el.innerHTML = html; });
+}
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (n, d) => (n === null || n === undefined || isNaN(n)) ? '—' : Number(n).toLocaleString('ru-RU', {maximumFractionDigits: d || 0});
 const rub = n => fmt(n, 0) + ' ₽';
@@ -318,11 +340,14 @@ function updateTimers(root){
 function showLogin(){
   $('app').style.display = 'none';
   $('login').style.display = 'flex';
+  document.body.style.paddingTop = '0px';
 }
 function enterApp(){
   $('login').style.display = 'none';
   $('app').style.display = 'block';
   renderNav();
+  syncHeaderSpace();
+  requestAnimationFrame(syncHeaderSpace);
   loadTab();
 }
 
@@ -342,6 +367,7 @@ function renderNav(badges){
   $('tabs').querySelectorAll('button').forEach(b => {
     b.onclick = () => { TAB = b.dataset.tab; renderNav(); loadTab(); };
   });
+  syncHeaderSpace();
 }
 
 function loadTab(){
@@ -434,7 +460,7 @@ function patchOverview(d){
     const el = $(id);
     if (!el || el._lastHtml === html) return;
     el._lastHtml = html;
-    el.innerHTML = html;
+    setHTML(el, html);
   };
   const rates = $('ovRates');
   if (rates && rates.textContent !== p.rates) rates.textContent = p.rates;
@@ -559,21 +585,42 @@ function workerSelect(o){
   return h;
 }
 
+function orderRowSig(o){
+  return JSON.stringify([o.public_id, o.status, o.worker_id, o.worker_name, o.price_rub, o.price_ton, o.method, o.requisites_text, o.source, o.updated_at]);
+}
+function orderRowHtml(o){
+  return '<tr data-oid="' + esc(o.public_id) + '" data-sig="' + esc(orderRowSig(o)) + '">' +
+    '<td><b>' + esc(o.public_id) + '</b>' + (o.source === 'bot' ? ' <span class="badge st-work">бот</span>' : '') + '<div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
+    '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
+    '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + (o.source === 'bot' ? 'из Telegram-бота' : ton(o.price_ton)) + '</div></td>' +
+    '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div>' +
+      (o.requisites_text ? '<div class="muted small" style="color:var(--green)">Реквизиты: ' + esc(o.requisites_text) + '</div>' : '') + '</td>' +
+    '<td>' + workerSelect(o) + '</td>' +
+    '<td>' + statusBadge(o.status) + '</td>' +
+    '<td><div class="row-actions"><button class="btn btn-sm btn-ghost" data-view="' + esc(o.public_id) + '">Просмотр</button></div>' + orderActions(o) + '</td>' +
+  '</tr>';
+}
 function ordersTable(list){
   if (!list.length) return '<div class="empty">Заявок нет</div>';
-  const rows = list.map(o =>
-    '<tr>' +
-      '<td><b>' + esc(o.public_id) + '</b>' + (o.source === 'bot' ? ' <span class="badge st-work">бот</span>' : '') + '<div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
-      '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
-      '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + (o.source === 'bot' ? 'из Telegram-бота' : ton(o.price_ton)) + '</div></td>' +
-      '<td>' + esc(o.contact || '—') + '<div class="muted small">' + esc(o.method || '') + '</div>' +
-        (o.requisites_text ? '<div class="muted small" style="color:var(--green)">Реквизиты: ' + esc(o.requisites_text) + '</div>' : '') + '</td>' +
-      '<td>' + workerSelect(o) + '</td>' +
-      '<td>' + statusBadge(o.status) + '</td>' +
-      '<td><div class="row-actions"><button class="btn btn-sm btn-ghost" data-view="' + esc(o.public_id) + '">Просмотр</button></div>' + orderActions(o) + '</td>' +
-    '</tr>'
-  ).join('');
-  return '<div class="tbl-wrap"><table><thead><tr><th>№</th><th>Товар</th><th class="num">Цена</th><th>Клиент</th><th>Работник</th><th>Статус</th><th>Действия</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  return '<div class="tbl-wrap"><table><thead><tr><th>№</th><th>Товар</th><th class="num">Цена</th><th>Клиент</th><th>Работник</th><th>Статус</th><th>Действия</th></tr></thead><tbody>' + list.map(orderRowHtml).join('') + '</tbody></table></div>';
+}
+function patchOrderRows(box, list){
+  const rows = Array.from(box.querySelectorAll('tbody tr[data-oid]'));
+  if (!rows.length || rows.length !== list.length) return false;
+  if (rows.some((el, i) => el.dataset.oid !== list[i].public_id)) return false;
+  withPreservedScroll(() => {
+    list.forEach((o, i) => {
+      const el = rows[i];
+      if (el.dataset.sig === orderRowSig(o)) return;
+      const tmp = document.createElement('tbody');
+      tmp.innerHTML = orderRowHtml(o);
+      const fresh = tmp.firstElementChild;
+      if (!fresh) return;
+      el.replaceWith(fresh);
+      bindOrderActions(fresh);
+    });
+  });
+  return true;
 }
 
 async function loadOrders(){
@@ -615,11 +662,18 @@ async function fetchOrders(silent){
     if (!box) return;
     const sig = JSON.stringify(ORDERS.map(o => [o.public_id, o.status, o.worker_id, o.worker_name, o.price_rub, o.price_ton, o.method, o.requisites_text, o.source, o.updated_at]));
     if (silent && sig === lastOrdersSig){ updateTimers(box); return; }
+    if (silent && patchOrderRows(box, ORDERS)){
+      lastOrdersSig = sig;
+      const cnt = box.querySelector('.found-count');
+      if (cnt) cnt.textContent = 'Найдено: ' + ORDERS.length;
+      updateTimers(box);
+      return;
+    }
     lastOrdersSig = sig;
-    box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Найдено: ' + ORDERS.length + '</div>' + ordersTable(ORDERS);
+    setHTML(box, '<div class="muted small found-count" style="margin-bottom:8px">Найдено: ' + ORDERS.length + '</div>' + ordersTable(ORDERS));
     bindOrderActions(box);
     updateTimers(box);
-  } catch(e){ const box = $('ordersBox'); if (box && !silent) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ const box = $('ordersBox'); if (box && !silent) setHTML(box, '<div class="empty">' + esc(e.message) + '</div>'); }
 }
 
 /* ============ ВЫПОЛНЕННЫЕ ============ */
@@ -660,7 +714,7 @@ async function fetchDone(silent){
         '<td><button class="btn btn-sm btn-ghost" data-view="' + esc(o.public_id) + '">Просмотр</button></td>' +
       '</tr>'
     ).join('');
-    box.innerHTML =
+    setHTML(box,
       '<div class="cards">' +
         '<div class="stat green"><div class="lbl">Выполнено заказов</div><div class="val">' + list.length + '</div></div>' +
         '<div class="stat green"><div class="lbl">Сумма заказов</div><div class="val">' + rub(sumRev) + '</div></div>' +
@@ -669,10 +723,10 @@ async function fetchDone(silent){
       '</div>' +
       (list.length
         ? '<div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>№</th><th>Товар</th><th>Клиент</th><th>Работник</th><th class="num">Цена</th><th class="num">Прибыль</th><th class="num">Заработок</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
-        : '<div class="empty">Выполненных заявок пока нет</div>');
+        : '<div class="empty">Выполненных заявок пока нет</div>'));
     bindOrderActions(box);
     updateTimers(box);
-  } catch(e){ const box = $('doneBox'); if (box && !silent) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ const box = $('doneBox'); if (box && !silent) setHTML(box, '<div class="empty">' + esc(e.message) + '</div>'); }
 }
 
 /* ============ СОТРУДНИКИ ============ */
@@ -718,7 +772,7 @@ async function loadWorkers(){
       '</div>' +
     '</div>'
   ).join('');
-  c.innerHTML =
+  setHTML(c,
     '<h2>Сотрудники и токены</h2><div class="sub">Каждый работник входит в свой кабинет по персональному токену. Заявки распределяются активным работникам автоматически (наименее загруженному), можно переназначить в «Заявках».</div>' +
     '<div class="panel">' +
       '<h3>Добавить работника</h3>' +
@@ -728,7 +782,7 @@ async function loadWorkers(){
         '<button class="btn" id="nwCreate">Создать токен</button>' +
       '</div>' +
     '</div>' +
-    (cards || '<div class="empty">Работников пока нет — создайте первого</div>');
+    (cards || '<div class="empty">Работников пока нет — создайте первого</div>'));
 
   $('nwCreate').onclick = async () => {
     const name = $('nwName').value.trim();
@@ -806,7 +860,7 @@ async function loadFinance(silent){
         const el = $(id);
         if (!el || el._lastHtml === html) return;
         el._lastHtml = html;
-        el.innerHTML = html;
+        setHTML(el, html);
       };
       set('finCards', cardsHtml);
       set('finByWorker', workerHtml);

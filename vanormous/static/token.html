@@ -13,7 +13,7 @@
 html,body{margin:0;padding:0}
 body{background:radial-gradient(900px 500px at 15% -10%, rgba(139,92,246,.22), transparent 60%),
   radial-gradient(800px 500px at 100% 0%, rgba(59,130,246,.12), transparent 55%), var(--bg);
-  color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;min-height:100vh}
+  color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;min-height:100vh;padding-top:96px}
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
 input,select,textarea{font-family:inherit;font-size:14px;background:var(--card2);border:1px solid var(--line);
   color:var(--text);border-radius:10px;padding:10px 12px;outline:none}
@@ -31,7 +31,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 .err{color:var(--red);font-size:12.5px;min-height:16px;margin-top:8px}
 
 /* header */
-header{position:sticky;top:0;z-index:20;background:rgba(8,9,24,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header{position:fixed;top:0;left:0;right:0;width:100%;z-index:50;background:rgba(8,9,24,.98);
+  border-bottom:1px solid var(--line);box-shadow:0 4px 18px rgba(0,0,0,.25);padding-top:env(safe-area-inset-top)}
 .hrow{display:flex;align-items:center;gap:12px;padding:12px 0;flex-wrap:wrap}
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px}
 .logo small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
@@ -161,6 +162,27 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 
 <script>
 const $ = id => document.getElementById(id);
+function syncHeaderSpace(){
+  const h = document.querySelector('header');
+  if (h) document.body.style.paddingTop = h.offsetHeight + 'px';
+}
+window.addEventListener('resize', syncHeaderSpace);
+if (window.ResizeObserver){
+  const hdr = document.querySelector('header');
+  if (hdr) new ResizeObserver(syncHeaderSpace).observe(hdr);
+}
+function withPreservedScroll(fn){
+  const x = window.scrollX, y = window.scrollY;
+  fn();
+  if (window.scrollY !== y || window.scrollX !== x){
+    window.scrollTo(x, y);
+    requestAnimationFrame(() => { if (window.scrollY !== y || window.scrollX !== x) window.scrollTo(x, y); });
+  }
+}
+function setHTML(el, html){
+  if (!el) return;
+  withPreservedScroll(() => { el.innerHTML = html; });
+}
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (n, d) => (n === null || n === undefined || isNaN(n)) ? '—' : Number(n).toLocaleString('ru-RU', {maximumFractionDigits: d || 0});
 const rub = n => fmt(n, 0) + ' ₽';
@@ -288,12 +310,15 @@ function updateTimers(root){
 function showLogin(){
   $('app').style.display = 'none';
   $('login').style.display = 'flex';
+  document.body.style.paddingTop = '0px';
 }
 function enterApp(){
   $('login').style.display = 'none';
   $('app').style.display = 'block';
   renderNav();
   refreshHeader();
+  syncHeaderSpace();
+  requestAnimationFrame(syncHeaderSpace);
   loadTab();
 }
 
@@ -312,6 +337,7 @@ function renderNav(badges){
   $('tabs').querySelectorAll('button').forEach(b => {
     b.onclick = () => { TAB = b.dataset.tab; renderNav(); loadTab(); };
   });
+  syncHeaderSpace();
 }
 
 let lastWhoSig = '';
@@ -393,15 +419,17 @@ function patchOrderCards(box, list){
   const cards = Array.from(box.querySelectorAll('.order'));
   if (!cards.length || cards.length !== list.length) return false;
   if (cards.some((el, i) => el.dataset.oid !== list[i].public_id)) return false;
-  list.forEach((o, i) => {
-    const el = cards[i];
-    if (el.dataset.sig === orderSig(o)) return;
-    const tmp = document.createElement('div');
-    tmp.innerHTML = orderCard(o);
-    const fresh = tmp.firstElementChild;
-    if (!fresh) return;
-    el.replaceWith(fresh);
-    bindWorkerActions(fresh);
+  withPreservedScroll(() => {
+    list.forEach((o, i) => {
+      const el = cards[i];
+      if (el.dataset.sig === orderSig(o)) return;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = orderCard(o);
+      const fresh = tmp.firstElementChild;
+      if (!fresh) return;
+      el.replaceWith(fresh);
+      bindWorkerActions(fresh);
+    });
   });
   return true;
 }
@@ -430,7 +458,7 @@ async function fetchOrders(silent){
     lastOrdersSig = sig;
     if (!list.length){
       const empt = { new: 'Новых заявок нет', work: 'Нет заявок в работе', done: 'Выполненных заявок пока нет', rejected: 'Отклонённых заявок нет' }[tab] || 'Заявок нет';
-      box.innerHTML = '<div class="empty">' + empt + '</div>';
+      setHTML(box, '<div class="empty">' + empt + '</div>');
       return;
     }
     if (tab === 'done'){
@@ -446,19 +474,19 @@ async function fetchOrders(silent){
           '<td class="num" style="color:var(--green);font-weight:700">' + rub(o.worker_fee_rub) + '</td>' +
         '</tr>'
       ).join('');
-      box.innerHTML =
+      setHTML(box,
         '<div class="cards">' +
           '<div class="stat green"><div class="lbl">Выполнено заказов</div><div class="val">' + list.length + '</div></div>' +
           '<div class="stat green"><div class="lbl">Заработано по ним</div><div class="val">' + rub(sumFee) + '</div></div>' +
           '<div class="stat accent"><div class="lbl">Сумма заказов</div><div class="val">' + rub(sumRev) + '</div></div>' +
         '</div>' +
-        '<div class="panel"><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>№</th><th>Товар</th><th>Клиент</th><th class="num">Цена</th><th class="num">Ваш заработок</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+        '<div class="panel"><div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>№</th><th>Товар</th><th>Клиент</th><th class="num">Цена</th><th class="num">Ваш заработок</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>');
     } else {
-      box.innerHTML = '<div class="muted small" id="ordersCount" style="margin-bottom:8px">Заявок: ' + list.length + '</div>' + list.map(orderCard).join('');
+      setHTML(box, '<div class="muted small" id="ordersCount" style="margin-bottom:8px">Заявок: ' + list.length + '</div>' + list.map(orderCard).join(''));
     }
     bindWorkerActions(box);
     updateTimers(box);
-  } catch(e){ const box = $('ordersBox'); if (box && !silent) box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ const box = $('ordersBox'); if (box && !silent) setHTML(box, '<div class="empty">' + esc(e.message) + '</div>'); }
 }
 
 async function workerAction(b){
@@ -515,7 +543,7 @@ async function loadEarnings(silent){
         const el = $(id);
         if (!el || el._lastHtml === html) return;
         el._lastHtml = html;
-        el.innerHTML = html;
+        setHTML(el, html);
       };
       set('earnCards', cardsHtml);
       set('earnChart', chart);
