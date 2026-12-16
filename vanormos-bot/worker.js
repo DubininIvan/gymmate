@@ -16,7 +16,7 @@
 ========= */
 const BOT_TOKEN = "ВСТАВЬ_ТОКЕН_БОТА";
 const WEBHOOK_SECRET = "vano_wh_9f3c7a1e5b2d4086c4e7";
-const ADMIN_CHAT_ID = "ВСТАВЬ_СВОЙ_TELEGRAM_ID";
+const ADMIN_CHAT_ID = "8465608113";
 
 // Сайт: каталог + приём заказов в админку (/api/bot/order)
 const CATALOG_URL = "https://vanormous.onrender.com";
