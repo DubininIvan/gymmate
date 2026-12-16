@@ -29,21 +29,27 @@ const SUPPORT_USERNAME = "ВСТАВЬ_РАБОЧИЙ_ЮЗЕРНЕЙМ";
    Впиши цены в поле price вместо 0, когда будут известны.
 ========= */
 const STARS = [
-  { name: "25 звёзд", price: 0 },
-  { name: "50 звёзд", price: 0 },
-  { name: "75 звёзд", price: 0 },
-  { name: "100 звёзд", price: 0 },
-  { name: "150 звёзд", price: 0 },
-  { name: "200 звёзд", price: 0 }
+  { name: "50 звёзд", price: 76.73 },
+  { name: "75 звёзд", price: 120.24 },
+  { name: "100 звёзд", price: 160.08 },
+  { name: "150 звёзд", price: 239.75 }
 ];
 
-// Подарки Telegram (то, что обычно покупается за звёзды) — продаём за рубли
+// Подарки Telegram (то, что обычно покупается за звёзды) — продаём за рубли.
+// Цены взяты с каталога: количество звёзд → цена в рублях.
 const GIFTS = [
-  { name: "Подарок 1", price: 0 },
-  { name: "Подарок 2", price: 0 },
-  { name: "Подарок 3", price: 0 },
-  { name: "Подарок 4", price: 0 },
-  { name: "Подарок 5", price: 0 }
+  { emoji: "🎀", name: "Бант", stars: 15, price: 24.82 },
+  { emoji: "🧸", name: "Мишка", stars: 15, price: 24.82 },
+  { emoji: "🎁", name: "Подарок", stars: 25, price: 40.01 },
+  { emoji: "🌹", name: "Роза", stars: 25, price: 40.01 },
+  { emoji: "🎂", name: "Торт", stars: 50, price: 76.73 },
+  { emoji: "💐", name: "Букет", stars: 50, price: 76.73 },
+  { emoji: "🚀", name: "Ракета", stars: 50, price: 76.73 },
+  { emoji: "🏆", name: "Кубок", stars: 100, price: 160.08 },
+  { emoji: "💍", name: "Кольцо", stars: 100, price: 160.08 },
+  { emoji: "💎", name: "Алмаз", stars: 100, price: 160.08 },
+  { emoji: "🍾", name: "Шампанское", stars: 150, price: 239.75 },
+  { emoji: "🔥", name: "Факел", stars: 329, price: 529.42 }
 ];
 
 // Наши номера и банки для приёма рублей. Можно добавить сколько угодно строк.
@@ -86,7 +92,12 @@ async function send(chatId, text, keyboard) {
    ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 ========= */
 function priceText(price) {
-  return price > 0 ? price + " ₽" : "цена уточняется";
+  return price > 0 ? Number(price).toLocaleString("ru-RU") + " ₽" : "цена уточняется";
+}
+
+function giftTitle(g) {
+  return (g.emoji ? g.emoji + " " : "") + g.name + " — " + g.stars + " звёзд (" +
+    Number(g.price).toLocaleString("ru-RU") + " ₽)";
 }
 
 function paymentsText() {
@@ -265,7 +276,7 @@ async function showGifts(chatId) {
   const rows = GIFTS.map(function(item, index) {
     return [
       {
-        text: "🎁 " + item.name + " — " + priceText(item.price),
+        text: giftTitle(item),
         callback_data: "gift_" + index
       }
     ];
@@ -309,8 +320,9 @@ async function showSupport(chatId) {
    ОФОРМЛЕНИЕ ВЫБОРА (звёзды/подарки)
 ========= */
 async function concludeChoice(chatId, user, item, kind) {
-  const label = kind === "star" ? "⭐ Telegram Stars" : "🎁 Подарок Telegram";
-  const productTitle = label + ": " + item.name;
+  const productTitle = kind === "star"
+    ? "⭐ Telegram Stars: " + item.name
+    : giftTitle(item);
   const price = Number(item.price || 0);
 
   const orderId = await sendOrderToPanel(user, productTitle, price, item.name);
@@ -323,7 +335,7 @@ async function concludeChoice(chatId, user, item, kind) {
 
   if (price > 0) {
     text +=
-      "💳 ОПЛАТА В РУБЛЯХ — переведи " + price + " ₽ на один из наших реквизитов:\n\n" +
+      "💳 ОПЛАТА В РУБЛЯХ — переведи " + priceText(price) + " на один из наших реквизитов:\n\n" +
       paymentsText() + "\n\n" +
       (orderId ? "Заявка №" + orderId + " создана.\n" : "") +
       "После перевода напиши в поддержку.";
