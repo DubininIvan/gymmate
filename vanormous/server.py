@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, redirect, request, send_from_directory
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -340,6 +340,33 @@ def token_page():
 @app.get("/token/<worker_token>")
 def token_page_with_token(worker_token):
     return send_from_directory(STATIC_DIR, "token.html")
+
+
+@app.get("/terms")
+def terms_page():
+    return send_from_directory(STATIC_DIR, "terms.html")
+
+
+@app.get("/privacy")
+def privacy_page():
+    return send_from_directory(STATIC_DIR, "privacy.html")
+
+
+@app.before_request
+def _force_https():
+    if (request.headers.get("X-Forwarded-Proto") or "").lower() == "http":
+        return redirect(request.url.replace("http://", "https://", 1), code=301)
+    return None
+
+
+@app.after_request
+def _security_headers(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.is_secure or (request.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return resp
 
 
 @app.get("/static/<path:path>")

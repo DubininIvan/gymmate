@@ -191,7 +191,20 @@ button:disabled{opacity:.55;cursor:default}
 .ok-box{text-align:center;padding:10px 4px}
 .ok-box .big{font-size:22px;font-weight:800;color:var(--long);margin:6px 0}
 .ok-box .num{font-size:16px;font-weight:700;color:var(--accent2)}
-.foot{max-width:1200px;margin:18px auto 0;padding:0 16px;color:var(--muted);font-size:11.5px;line-height:1.6;text-align:center}
+.foot{max-width:1200px;margin:18px auto 0;padding:0 16px 28px;color:var(--muted);font-size:11.5px;line-height:1.6;text-align:center}
+.foot a{color:var(--accent2);text-decoration:none}
+.foot a:hover{text-decoration:underline}
+.foot-contacts{margin-bottom:4px;font-size:12.5px}
+.foot-links{margin-bottom:4px}
+.about{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;
+  margin-bottom:14px;font-size:12.5px;line-height:1.55;color:var(--muted)}
+.about b{color:var(--text)}
+.about a{color:var(--accent2);text-decoration:none}
+.about a:hover{text-decoration:underline}
+.hdr-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.h-sup{font-size:12px;color:var(--accent2);text-decoration:none;border:1px solid var(--line);
+  padding:6px 10px;border-radius:9px;white-space:nowrap;background:var(--card)}
+.h-sup:hover{border-color:var(--accent)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);
   background:#26304d;color:#fff;padding:11px 18px;border-radius:12px;font-size:13.5px;
   opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center}
@@ -216,7 +229,10 @@ button:disabled{opacity:.55;cursor:default}
       <span class="ic">◆</span>
       <div>Vanormous<small>магазин подарков Telegram</small></div>
     </div>
-    <div class="rates" id="rates">—</div>
+    <div class="hdr-right">
+      <div class="rates" id="rates">—</div>
+      <a class="h-sup" href="https://t.me/VanoHuds" target="_blank" rel="noopener">Поддержка @VanoHuds</a>
+    </div>
   </div>
 </header>
 
@@ -229,6 +245,17 @@ button:disabled{opacity:.55;cursor:default}
         <p id="feesLine">Каталог подарков Telegram</p>
       </div>
       <div class="upd" id="upd"><span class="dot"></span>загрузка…</div>
+    </div>
+
+    <div class="about">
+      <b>О магазине.</b> Vanormous — витрина коллекционных (NFT) подарков и других подарков Telegram.
+      Цены указаны в рублях и TON; итоговая цена уже включает все комиссии — дополнительных доплат нет.
+      <b>Как купить:</b> выберите коллекцию и подарок → «Купить» → укажите контакт (@username или телефон) и способ оплаты
+      (СБП — Т-Банк или TON) → нажмите «Оформить заказ» — появятся реквизиты для оплаты (на оплату отведено 15 минут),
+      переведите сумму и нажмите «Подтвердить оплату». Заказ обрабатывает сотрудник магазина; при вопросах пишите в поддержку:
+      <a href="https://t.me/VanoHuds" target="_blank" rel="noopener">Telegram @VanoHuds</a>,
+      <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a>,
+      <a href="tel:+79288424272">+7 928 842 4272</a>.
     </div>
 
     <div class="controls">
@@ -273,7 +300,16 @@ button:disabled{opacity:.55;cursor:default}
 </main>
 
 <div class="foot" id="footNote">
-  Цены обновляются автоматически каждые 5 секунд.
+  <div class="foot-contacts">
+    Поддержка:
+    <a href="https://t.me/VanoHuds" target="_blank" rel="noopener">Telegram @VanoHuds</a> ·
+    <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a> ·
+    <a href="tel:+79288424272">+7 928 842 4272</a>
+  </div>
+  <div class="foot-links">
+    <a href="/terms">Пользовательское соглашение</a> · <a href="/privacy">Политика конфиденциальности</a>
+  </div>
+  <div>Цены обновляются автоматически каждые 5 секунд.</div>
 </div>
 
 <!-- модалка лота -->
@@ -392,7 +428,7 @@ function showView(v){
   view = v;
   $('viewCatalog').classList.toggle('active', v === 'catalog');
   $('viewCollection').classList.toggle('active', v === 'collection');
-  $('footNote').style.display = v === 'catalog' ? '' : 'none';
+  $('footNote').style.display = '';
   window.scrollTo(0, 0);
 }
 
