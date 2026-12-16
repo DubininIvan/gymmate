@@ -100,20 +100,25 @@ REFRESH_SEC = 5
 
 # Реквизиты для оплаты (выдаются по очереди при создании заявки)
 SBP_PHONE = "+7 928 842 4272"
-SBP_BANK = "Т-Банк / ВТБ"
+SBP_BANK = "Т-Банк"
 SBP_RECIPIENT = "Максим.М."
 SBP_PHONE_2 = "+7 918 357 0006"
-SBP_BANK_2 = "Озон / ВТБ"
+SBP_BANK_2 = "Озон"
 TON_WALLET = "UQB1MdYPbFEvZhB5Ib2-qPgYr7mCOhhQiUv_q6_4pxJICYdh"
 TON_WALLET_2 = "UQAtQhQjiKQYxXxPshe2XX3vy-jgcdrZMp6gOZHjauxa1Ykc"
 
 # Список реквизитов для ротации. type: "sbp" или "crypto".
 # SBP: phone, bank, recipient (необязательно); crypto: network/symbol, address.
+# На каждый банк — отдельная запись с номером телефона.
 PAYMENT_REQUISITES = [
     {"id": "sbp-1", "type": "sbp", "method": "СБП", "phone": SBP_PHONE,
-     "bank": SBP_BANK, "recipient": SBP_RECIPIENT},
-    {"id": "sbp-2", "type": "sbp", "method": "СБП", "phone": SBP_PHONE_2,
-     "bank": SBP_BANK_2},
+     "bank": "Т-Банк", "recipient": SBP_RECIPIENT},
+    {"id": "sbp-2", "type": "sbp", "method": "СБП", "phone": SBP_PHONE,
+     "bank": "ВТБ", "recipient": SBP_RECIPIENT},
+    {"id": "sbp-3", "type": "sbp", "method": "СБП", "phone": SBP_PHONE_2,
+     "bank": "Озон"},
+    {"id": "sbp-4", "type": "sbp", "method": "СБП", "phone": SBP_PHONE_2,
+     "bank": "ВТБ"},
     {"id": "ton-1", "type": "crypto", "method": "TON", "network": "TON",
      "symbol": "TON", "address": TON_WALLET},
     {"id": "ton-2", "type": "crypto", "method": "TON", "network": "TON",
