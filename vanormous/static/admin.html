@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vanormous — кабинет администратора</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/logo.png">
 <style>
 :root{--bg:#080918;--bg2:#0d0f24;--card:#151731;--card2:#1c1f42;--line:rgba(255,255,255,.08);
   --text:#eef0ff;--muted:#8b90b8;--accent:#8b5cf6;--accent2:#b69cff;--green:#4ade80;--red:#f87171;--amber:#fbbf24;--blue:#60a5fa}
@@ -22,6 +24,7 @@ a{color:var(--accent2)}
 /* login */
 #login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
 .login-card{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px}
+.login-logo{width:56px;height:56px;border-radius:14px;display:block;margin-bottom:14px;box-shadow:0 0 22px rgba(139,92,246,.4)}
 .login-card h1{margin:0 0 6px;font-size:22px}
 .login-card p{margin:0 0 18px;color:var(--muted);font-size:13px}
 .login-card input{width:100%;margin-bottom:12px}
@@ -34,6 +37,7 @@ header{position:sticky;top:0;z-index:20;background:rgba(8,9,24,.86);backdrop-fil
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}
 .logo small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
 .logo .ic{color:var(--accent2);font-size:22px}
+.logo img.ic{width:28px;height:28px;border-radius:8px;display:block;object-fit:cover;flex:0 0 auto}
 .hspace{flex:1}
 .hbtn{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px}
 .hbtn:hover{border-color:var(--accent)}
@@ -154,6 +158,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 
 <div id="login">
   <div class="login-card">
+    <img class="login-logo" src="/static/logo.png" alt="Vanormous">
     <h1>Vanormous — админ</h1>
     <p>Главный личный кабинет владельца: заявки, выполненные заказы, сотрудники, финансы и настройки.</p>
     <input id="loginPw" type="password" placeholder="Пароль администратора" autocomplete="current-password">
@@ -166,7 +171,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   <header>
     <div class="wrap">
       <div class="hrow">
-        <div class="logo"><span class="ic">◆</span><div>Vanormous<small>кабинет администратора</small></div></div>
+        <div class="logo"><img class="ic" src="/static/logo.png" alt=""><div>Vanormous<small>кабинет администратора</small></div></div>
         <div class="hspace"></div>
         <a class="hbtn" href="/" target="_blank" style="text-decoration:none">Витрина ↗</a>
         <button class="hbtn" id="refreshBtn">Обновить</button>
