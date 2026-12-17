@@ -168,6 +168,7 @@ ORDER_EMAIL_TO = (os.environ.get("ORDER_EMAIL_TO") or SMTP_USER).strip()
 TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 BOT_API_SECRET = (os.environ.get("BOT_API_SECRET") or "").strip()
+DEFAULT_TELEGRAM_ADMIN_CHAT_ID = "8465608113"
 
 app = Flask(__name__, static_folder=None)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800
@@ -1216,6 +1217,14 @@ def _bot_secret_expected():
     return (os.environ.get("BOT_API_SECRET") or "").strip() or TELEGRAM_BOT_TOKEN
 
 
+def _bot_secret_ok(supplied):
+    supplied = (supplied or "").strip()
+    if not supplied:
+        return False
+    candidates = [x for x in (BOT_API_SECRET, TELEGRAM_BOT_TOKEN) if x]
+    return any(secrets.compare_digest(supplied, x) for x in candidates)
+
+
 def _apply_status(db, order, new_status, actor, note=""):
     old = order["status"] or ""
     now = datetime.now().isoformat(timespec="seconds")
@@ -1308,8 +1317,16 @@ def _email_provider():
     return ""
 
 
+def _telegram_token():
+    if TELEGRAM_BOT_TOKEN:
+        return TELEGRAM_BOT_TOKEN
+    if BOT_API_SECRET and re.match(r"^\d+:[A-Za-z0-9_-]{20,}$", BOT_API_SECRET):
+        return BOT_API_SECRET
+    return ""
+
+
 def _telegram_admin_chat():
-    return TELEGRAM_ADMIN_CHAT_ID or (get_setting("telegram_admin_chat_id", "") or "")
+    return TELEGRAM_ADMIN_CHAT_ID or (get_setting("telegram_admin_chat_id", "") or "") or DEFAULT_TELEGRAM_ADMIN_CHAT_ID
 
 
 def _send_email_sync(subject, body):
@@ -1358,12 +1375,13 @@ def _send_email_async(subject, body):
 
 
 def _telegram_send_sync(chat_id, text):
-    if not TELEGRAM_BOT_TOKEN or not chat_id:
+    token = _telegram_token()
+    if not token or not chat_id:
         return
     try:
         payload = json.dumps({"chat_id": str(chat_id), "text": text[:4000], "disable_web_page_preview": True}).encode("utf-8")
         req = urllib.request.Request(
-            "https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage",
+            "https://api.telegram.org/bot" + token + "/sendMessage",
             data=payload, headers={"Content-Type": "application/json", "User-Agent": UA})
         with urllib.request.urlopen(req, timeout=20) as r:
             r.read()
@@ -1372,7 +1390,7 @@ def _telegram_send_sync(chat_id, text):
 
 
 def _telegram_async(chat_id, text):
-    if not TELEGRAM_BOT_TOKEN or not chat_id:
+    if not _telegram_token() or not chat_id:
         return
     threading.Thread(target=_telegram_send_sync, args=(str(chat_id), text), daemon=True).start()
 
@@ -1628,13 +1646,27 @@ def api_order_confirm():
     })
 
 
+@app.post("/api/bot/register-admin")
+def api_bot_register_admin():
+    if not (BOT_API_SECRET or TELEGRAM_BOT_TOKEN):
+        return jsonify({"ok": False, "error": "Приём заказов из бота не настроен"}), 503
+    supplied = (request.headers.get("X-Bot-Secret") or "").strip()
+    if not _bot_secret_ok(supplied):
+        return jsonify({"ok": False, "error": "Неавторизованный запрос"}), 401
+    data = request.get_json(force=True, silent=True) or {}
+    chat_id = str(data.get("chat_id") or "").strip()
+    if not re.match(r"^-?\d{5,20}$", chat_id):
+        return jsonify({"ok": False, "error": "Неверный chat_id"}), 400
+    set_setting("telegram_admin_chat_id", chat_id)
+    return jsonify({"ok": True})
+
+
 @app.post("/api/bot/order")
 def api_bot_order():
-    expected = _bot_secret_expected()
-    supplied = (request.headers.get("X-Bot-Secret") or "").strip()
-    if not expected:
+    if not (BOT_API_SECRET or TELEGRAM_BOT_TOKEN):
         return jsonify({"ok": False, "error": "Приём заказов из бота не настроен"}), 503
-    if not supplied or not secrets.compare_digest(supplied, expected):
+    supplied = (request.headers.get("X-Bot-Secret") or "").strip()
+    if not _bot_secret_ok(supplied):
         return jsonify({"ok": False, "error": "Неавторизованный запрос"}), 401
     bot_bucket = "botorder:" + _client_ip()
     wait = _login_retry_after(bot_bucket, 60, LOGIN_FAIL_WINDOW)
@@ -2300,6 +2332,8 @@ def api_health():
         "status": "ok" if db_ok else "error",
         "db": "postgres" if USE_PG else "sqlite",
         "db_state": db_state,
+        "telegram_configured": bool(_telegram_token()),
+        "telegram_admin_chat_configured": bool(_telegram_admin_chat()),
         "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
     }
     return jsonify(payload), (200 if db_ok else 503)
@@ -2324,7 +2358,11 @@ _bot_state = {"offset": 0}
 def _telegram_poll_loop():
     while True:
         try:
-            url = ("https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN +
+            token = _telegram_token()
+            if not token:
+                time.sleep(10)
+                continue
+            url = ("https://api.telegram.org/bot" + token +
                    "/getUpdates?timeout=25&offset=" + str(_bot_state["offset"]))
             req = urllib.request.Request(url, headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=40) as r:
@@ -2362,7 +2400,7 @@ def _telegram_poll_loop():
 
 init_db()
 threading.Thread(target=_rates_loop, daemon=True).start()
-if TELEGRAM_BOT_TOKEN:
+if _telegram_token():
     threading.Thread(target=_telegram_poll_loop, daemon=True).start()
 
 if __name__ == "__main__":
