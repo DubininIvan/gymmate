@@ -379,7 +379,7 @@ function loadTab(){
 }
 
 function orderSig(o){
-  return JSON.stringify([o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name]);
+  return JSON.stringify([o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name, o.backdrop]);
 }
 function orderCard(o){
   let actions = '';
@@ -399,7 +399,7 @@ function orderCard(o){
     '<div class="order-top"><span class="oid">' + esc(o.public_id) + '</span>' + statusBadge(o.status) +
       '<span class="odate">' + mdt(o.created_ts) + '</span></div>' +
     '<div class="o-title">' + esc(o.item_name) + '</div>' +
-    '<div class="o-sub">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '')) + '</div>' +
+    '<div class="o-sub">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '') + (o.backdrop ? ' · фон: ' + o.backdrop : '')) + '</div>' +
     timerHtml(o) +
     warn +
     '<div class="o-grid">' +
@@ -461,12 +461,12 @@ async function fetchOrders(silent){
     let list = d.orders || [];
     if (tab === 'done' && DONE_Q.trim()){
       const q = DONE_Q.trim().toLowerCase();
-      list = list.filter(o => (String(o.public_id) + ' ' + (o.item_name || '') + ' ' + (o.contact || '') + ' ' + (o.model || '')).toLowerCase().includes(q));
+      list = list.filter(o => (String(o.public_id) + ' ' + (o.item_name || '') + ' ' + (o.contact || '') + ' ' + (o.model || '') + ' ' + (o.backdrop || '')).toLowerCase().includes(q));
     }
     ORDERS = list;
     const box = $('ordersBox');
     if (!box) return;
-    const sig = JSON.stringify(list.map(o => [o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name]));
+    const sig = JSON.stringify(list.map(o => [o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name, o.backdrop]));
     if (silent && sig === lastOrdersSig){ updateTimers(box); return; }
     if (silent && list.length && patchOrderCards(box, list)){
       lastOrdersSig = sig;
@@ -488,7 +488,7 @@ async function fetchOrders(silent){
         '<tr>' +
           '<td>' + mdt(o.completed_ts) + '<div class="muted small">' + (o.completed_ts && o.created_ts ? 'закрыт через ' + fmtElapsed(o.completed_ts - o.created_ts) + ' после создания' : '') + '</div></td>' +
           '<td><b>' + esc(o.public_id) + '</b></td>' +
-          '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '')) + '</div></td>' +
+          '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '') + (o.backdrop ? ' · фон: ' + o.backdrop : '')) + '</div></td>' +
           '<td>' + esc(o.contact || '—') + '</td>' +
           '<td class="num">' + rub(o.price_rub) + '</td>' +
           '<td class="num" style="color:var(--green);font-weight:700">' + rub(o.worker_fee_rub) + '</td>' +

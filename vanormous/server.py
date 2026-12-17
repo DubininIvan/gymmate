@@ -824,6 +824,7 @@ def init_db():
             slug TEXT,
             item_name TEXT,
             model TEXT,
+            backdrop TEXT,
             serial TEXT,
             base_ton REAL,
             price_ton REAL,
@@ -842,7 +843,7 @@ def init_db():
     else:
         cols = {r[1] for r in db.execute("PRAGMA table_info(orders)").fetchall()}
     extra_cols = [
-        ("serial", "TEXT"), ("base_ton", "REAL"), ("worker_id", "INTEGER"),
+        ("serial", "TEXT"), ("backdrop", "TEXT"), ("base_ton", "REAL"), ("worker_id", "INTEGER"),
         ("base_rub", "REAL"), ("profit_rub", "REAL"), ("worker_fee_rub", "REAL"),
         ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
         ("updated_at", "TEXT"), ("source", "TEXT"),
@@ -1384,9 +1385,11 @@ def _order_notify_text(o):
         for it in items[:30]:
             lines.append(" • " + str(it.get("item_name") or "—") +
                          ((" · #" + str(it.get("serial"))) if it.get("serial") else "") +
+                         ((" · фон: " + str(it.get("backdrop"))) if it.get("backdrop") else "") +
                          " — " + str(it.get("price_rub") or 0) + " ₽")
     else:
         lines.append("Товар: " + str(o.get("item_name") or "—") + ((" · " + str(o.get("model"))) if o.get("model") else "") +
+                     ((" · фон: " + str(o.get("backdrop"))) if o.get("backdrop") else "") +
                      ((" · №" + str(o.get("serial"))) if o.get("serial") else ""))
     lines.extend([
         "Цена: " + str(o.get("price_rub") or 0) + " ₽ / " + str(o.get("price_ton") or 0) + " TON",
@@ -1472,6 +1475,7 @@ def api_order():
                 "slug": str(raw.get("slug") or "").strip()[:80],
                 "item_name": it_name,
                 "model": str(raw.get("model") or "").strip()[:200],
+                "backdrop": str(raw.get("backdrop") or "").strip()[:120],
                 "serial": str(raw.get("serial") or "").strip()[:40],
                 "base_ton": it_base_ton,
                 "price_ton": it_price_ton,
@@ -1493,6 +1497,7 @@ def api_order():
             "slug": (data.get("slug") or "").strip()[:80],
             "item_name": name,
             "model": (data.get("model") or "").strip()[:200],
+            "backdrop": (data.get("backdrop") or "").strip()[:120],
             "serial": str(data.get("serial") or "").strip()[:40],
             "base_ton": it_base_ton,
             "price_ton": it_price_ton,
@@ -1504,6 +1509,7 @@ def api_order():
         name = it0["item_name"]
         slug = it0["slug"]
         model = it0["model"]
+        backdrop = it0["backdrop"]
         serial = it0["serial"]
         base_ton = it0["base_ton"]
         price_ton = it0["price_ton"]
@@ -1516,6 +1522,7 @@ def api_order():
         name = name[:300]
         slug = "cart"
         model = ""
+        backdrop = "; ".join((it["backdrop"] or "—") for it in items)[:300]
         serial = ""
         base_ton = round(sum(it["base_ton"] for it in items), 4)
         price_ton = round(sum(it["price_ton"] for it in items), 4)
@@ -1544,9 +1551,9 @@ def api_order():
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (now, slug, name, model, serial, base_ton,
+        "INSERT INTO orders (created_at, slug, item_name, model, backdrop, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (now, slug, name, model, backdrop, serial, base_ton,
          price_ton, price_usd, price_rub, currency, contact, method, comment, STATUS_NEW,
          worker_id, base_rub, profit_rub, 0.0, now,
          requisite.get("id") or "", requisites_text, json.dumps(items, ensure_ascii=False)),
@@ -1559,7 +1566,7 @@ def api_order():
     worker_chat = _worker_chat_id(db, worker_id)
     db.close()
     _notify_new_order({
-        "public_id": public_id, "item_name": name, "model": model, "serial": serial,
+        "public_id": public_id, "item_name": name, "model": model, "backdrop": backdrop, "serial": serial,
         "price_rub": price_rub, "price_ton": price_ton, "method": method, "currency": currency,
         "contact": contact, "comment": comment, "created_at": now,
         "requisites_text": requisites_text, "items": items,

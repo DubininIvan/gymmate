@@ -427,7 +427,7 @@ function overviewParts(d){
   const recent = (d.recent || []).map(o =>
     '<tr>' +
       '<td><b>' + esc(o.public_id) + '</b><div class="muted small">' + mdt(o.created_ts) + '</div>' + timerHtml(o) + '</td>' +
-      '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
+      '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '') + (o.backdrop ? ' · фон: ' + o.backdrop : '')) + '</div></td>' +
       '<td class="num">' + rub(o.price_rub) + '<div class="muted small">' + ton(o.price_ton) + '</div></td>' +
       '<td>' + esc(o.contact || '—') + '</td>' +
       '<td>' + esc(o.worker_name || '—') + '</td>' +
@@ -604,7 +604,7 @@ function workerSelect(o){
 }
 
 function orderRowSig(o){
-  return JSON.stringify([o.public_id, o.status, o.worker_id, o.worker_name, o.price_rub, o.price_ton, o.method, o.requisites_text, o.source, o.updated_at]);
+  return JSON.stringify([o.public_id, o.status, o.worker_id, o.worker_name, o.price_rub, o.price_ton, o.method, o.requisites_text, o.source, o.updated_at, o.backdrop]);
 }
 function orderRowHtml(o){
   return '<tr data-oid="' + esc(o.public_id) + '" data-sig="' + esc(orderRowSig(o)) + '">' +
@@ -645,7 +645,7 @@ async function loadOrders(){
   const c = $('content');
   c.innerHTML = '<h2>Заявки</h2><div class="sub">Все заявки клиентов: подтверждение оплаты, назначение работника и статусы</div>' +
     '<div class="toolbar">' +
-      '<input id="fQ" placeholder="Поиск: №, товар, клиент, модель…" value="' + esc(FILTERS.q) + '">' +
+      '<input id="fQ" placeholder="Поиск: №, товар, клиент, модель, фон…" value="' + esc(FILTERS.q) + '">' +
       '<select id="fStatus">' +
         '<option value="">Все статусы</option>' +
         '<option value="active">Активные</option>' +
@@ -709,7 +709,7 @@ async function fetchDone(silent){
     const d = await api('/api/admin/orders?status=' + encodeURIComponent(STATUS_DONE));
     let list = d.orders || [];
     const q = DONE_Q.trim().toLowerCase();
-    if (q) list = list.filter(o => (String(o.public_id) + ' ' + (o.item_name || '') + ' ' + (o.contact || '') + ' ' + (o.worker_name || '') + ' ' + (o.model || '')).toLowerCase().includes(q));
+    if (q) list = list.filter(o => (String(o.public_id) + ' ' + (o.item_name || '') + ' ' + (o.contact || '') + ' ' + (o.worker_name || '') + ' ' + (o.model || '') + ' ' + (o.backdrop || '')).toLowerCase().includes(q));
     ORDERS = list;
     const box = $('doneBox');
     if (!box) return;
@@ -723,7 +723,7 @@ async function fetchDone(silent){
       '<tr>' +
         '<td>' + mdt(o.completed_ts) + timerHtml(o) + '</td>' +
         '<td><b>' + esc(o.public_id) + '</b></td>' +
-        '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '')) + '</div></td>' +
+        '<td>' + esc(o.item_name) + '<div class="muted small">' + esc((o.model || '') + (o.serial ? ' · #' + o.serial : '') + (o.backdrop ? ' · фон: ' + o.backdrop : '')) + '</div></td>' +
         '<td>' + esc(o.contact || '—') + '</td>' +
         '<td>' + esc(o.worker_name || '—') + '</td>' +
         '<td class="num">' + rub(o.price_rub) + '</td>' +
@@ -1001,6 +1001,7 @@ function openOrderModal(o){
     ['Товар', o.item_name],
     ['Источник', o.source === 'bot' ? 'Telegram-бот' : 'Сайт'],
     ['Модель', o.model || '—'],
+    ['Фон', o.backdrop || '—'],
     ['Номер подарка', o.serial ? '#' + o.serial : '—'],
     ['Коллекция (slug)', o.slug || '—'],
     ['Цена клиенту', rub(o.price_rub) + ' · ' + ton(o.price_ton)],
