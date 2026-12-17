@@ -562,18 +562,13 @@ function initials(name){
 }
 function chgClass(c){ if (c === null || c === undefined) return 'flat'; return c > 0 ? 'up' : (c < 0 ? 'dn' : 'flat'); }
 function chgText(c){ if (c === null || c === undefined) return '—'; return (c > 0 ? '+' : '') + Number(c).toFixed(1) + '%'; }
-function thumbUrl(url, w){
+function imgTag(url, alt, w, eager){
   if (!url) return '';
-  if (url.startsWith('/') || url.startsWith('data:') || url.startsWith('blob:')) return url;
-  return '/api/thumb?u=' + encodeURIComponent(url) + '&w=' + (w || 240);
-}
-function imgTag(url, alt, w){
-  if (!url) return '';
-  return '<img src="' + esc(thumbUrl(url, w)) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async" onerror="this.remove()">';
+  return '<img src="' + esc(url) + '" alt="' + esc(alt || '') + '" ' + (eager ? '' : 'loading="lazy" ') + 'decoding="async" onerror="this.remove()">';
 }
 function lazyImgTag(url, alt, w){
   if (!url) return '';
-  return '<img data-src="' + esc(thumbUrl(url, w)) + '" alt="' + esc(alt || '') + '" decoding="async" onerror="this.remove()">';
+  return '<img data-src="' + esc(url) + '" alt="' + esc(alt || '') + '" decoding="async" onerror="this.remove()">';
 }
 
 /* ================= КАТАЛОГ ================= */
@@ -607,7 +602,7 @@ function renderCatalog(){
       '<div class="thumb">' +
         '<span class="rank">#' + it.rank + '</span>' +
         '<span class="chg ' + chgClass(it.change) + '">' + chgText(it.change) + '</span>' +
-        '<span>' + esc(initials(it.name)) + '</span>' + imgTag(it.image, it.name, 300) +
+        '<span>' + esc(initials(it.name)) + '</span>' + imgTag(it.thumb || it.image, it.name, 300, true) +
       '</div>' +
       '<div class="nm">' + esc(it.name) + '</div>' +
       '<div class="sub">лоты от floor ' + fmtNum(it.floor_ton, 2) + ' TON</div>' +
@@ -1173,7 +1168,7 @@ async function loadCollectionOptions(slug){
 function pickerItemsFor(kind){
   if (kind === 'gift'){
     return { items: catalog.map(c => ({
-      value: c.slug, label: c.name, image: c.image || '',
+      value: c.slug, label: c.name, image: c.thumb || c.image || '',
       meta: c.floor_ton ? 'floor ' + fmtNum(c.floor_ton, 2) + ' TON' : '',
       price: c.fees ? fmtNum(c.fees.total_rub) + ' ₽' : ''
     })) };

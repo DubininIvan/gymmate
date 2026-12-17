@@ -1,6 +1,6 @@
 import hashlib
-import io
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -12,12 +12,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
-from flask import Flask, Response, jsonify, redirect, request, send_from_directory
-from PIL import Image
+from flask import Flask, jsonify, redirect, request, send_from_directory
+
+mimetypes.add_type("image/webp", ".webp")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -161,6 +161,7 @@ TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 
 app = Flask(__name__, static_folder=None)
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800
 
 _state = {"ton_usd": 0.7078, "usd_rub": 83.36, "rates_ts": 0.0}
 _lock = threading.Lock()
@@ -168,10 +169,6 @@ _token = {"value": None, "expires": 0.0}
 _tok_lock = threading.Lock()
 _cache = {}
 _cache_lock = threading.Lock()
-_thumb_cache = OrderedDict()
-_thumb_lock = threading.Lock()
-_THUMB_HOSTS = {"cdn.changes.tg", "art.salestracker.tg"}
-_THUMB_MAX = 800
 
 
 def _headers(token=None):
@@ -334,10 +331,17 @@ def fetch_all_collections():
 def decorate_collection(c):
     floor = _f(c.get("floor_price")) or _f(c.get("last_sale_price"))
     chg = c.get("change")
+    slug = c.get("slug")
+    still = c.get("still_url")
+    thumb = still
+    safe_slug = re.sub(r"[^a-z0-9\-]", "", str(slug or "").lower())
+    if safe_slug and os.path.isfile(os.path.join(STATIC_DIR, "thumbs", safe_slug + ".webp")):
+        thumb = "/static/thumbs/" + safe_slug + ".webp"
     return {
-        "slug": c.get("slug"),
+        "slug": slug,
         "name": c.get("name"),
-        "image": c.get("still_url"),
+        "image": still,
+        "thumb": thumb,
         "floor_ton": round(floor, 2),
         "last_sale_ton": round(_f(c.get("last_sale_price")), 2),
         "change": _f(chg) if chg not in (None, "") else None,
@@ -400,54 +404,6 @@ def _security_headers(resp):
 @app.get("/static/<path:path>")
 def static_files(path):
     return send_from_directory(STATIC_DIR, path)
-
-
-def _get_thumb(url, width):
-    key = (url, width)
-    with _thumb_lock:
-        cached_data = _thumb_cache.get(key)
-        if cached_data:
-            _thumb_cache.move_to_end(key)
-            return cached_data
-    req = urllib.request.Request(url, headers={
-        "User-Agent": UA,
-        "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
-        "Referer": ORIGIN + "/market",
-    })
-    with urllib.request.urlopen(req, timeout=15) as r:
-        raw = r.read(6_000_000)
-    im = Image.open(io.BytesIO(raw)).convert("RGBA")
-    im.thumbnail((width, width), Image.Resampling.LANCZOS)
-    out = io.BytesIO()
-    im.save(out, format="WEBP", quality=82, method=4)
-    data = out.getvalue()
-    with _thumb_lock:
-        _thumb_cache[key] = data
-        while len(_thumb_cache) > _THUMB_MAX:
-            _thumb_cache.popitem(last=False)
-    return data
-
-
-@app.get("/api/thumb")
-def api_thumb():
-    url = (request.args.get("u") or "").strip()
-    try:
-        width = int(request.args.get("w") or 96)
-    except (TypeError, ValueError):
-        width = 96
-    width = max(32, min(480, width))
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.netloc not in _THUMB_HOSTS:
-        return jsonify({"ok": False, "error": "bad image url"}), 400
-    try:
-        data = _get_thumb(url, width)
-    except Exception:
-        data = None
-    if not data:
-        return redirect(url, code=302)
-    resp = Response(data, mimetype="image/webp")
-    resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
-    return resp
 
 
 @app.get("/api/catalog")
