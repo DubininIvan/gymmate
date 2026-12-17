@@ -225,6 +225,35 @@ def cached(key, ttl, fn):
     return val
 
 
+_lottie_map = None
+_lottie_lock = threading.Lock()
+_lottie_raw_cache = {}
+_lottie_raw_lock = threading.Lock()
+
+
+def lottie_source(slug):
+    global _lottie_map
+    if _lottie_map is None:
+        with _lottie_lock:
+            if _lottie_map is None:
+                try:
+                    with open(os.path.join(STATIC_DIR, "lottie-map.json"), encoding="utf-8") as f:
+                        _lottie_map = json.load(f)
+                except Exception:
+                    _lottie_map = {}
+    return _lottie_map.get(str(slug or "").lower()) or ""
+
+
+def lottie_for(slug):
+    safe_slug = re.sub(r"[^a-z0-9\-]", "", str(slug or "").lower())
+    url = lottie_source(safe_slug)
+    if not url:
+        return ""
+    if urllib.parse.urlparse(url).netloc == "cdn.changes.tg":
+        return url
+    return "/api/lottie/" + safe_slug
+
+
 def refresh_rates():
     try:
         req = urllib.request.Request("https://www.cbr-xml-daily.ru/daily_json.js",
@@ -295,6 +324,7 @@ def decorate_lot(it):
     return {
         "id": f"{it.get('gift_slug')}-{it.get('serial')}",
         "slug": it.get("gift_slug"),
+        "lottie": lottie_for(it.get("gift_slug")),
         "gift_name": it.get("gift_name"),
         "serial": it.get("serial"),
         "title": it.get("title"),
@@ -342,6 +372,7 @@ def decorate_collection(c):
         "name": c.get("name"),
         "image": still,
         "thumb": thumb,
+        "lottie": lottie_for(slug),
         "floor_ton": round(floor, 2),
         "last_sale_ton": round(_f(c.get("last_sale_price")), 2),
         "change": _f(chg) if chg not in (None, "") else None,
@@ -457,11 +488,17 @@ def api_collection(slug):
             "last_sale_ton": round(_f(m.get("last_sale_price")), 2),
         })
     models.sort(key=lambda x: (x["floor_ton"] or 999999, x["name"] or ""))
+    still = info.get("still_url")
+    thumb = still
+    if os.path.isfile(os.path.join(STATIC_DIR, "thumbs", slug + ".webp")):
+        thumb = "/static/thumbs/" + slug + ".webp"
     return jsonify({
         "ok": True,
         "slug": info.get("slug") or slug,
         "name": info.get("name"),
-        "image": info.get("still_url"),
+        "image": still,
+        "thumb": thumb,
+        "lottie": lottie_for(slug) or info.get("lottie_url") or "",
         "last_sale_ton": round(_f(info.get("last_sale_price")), 2),
         "volume_24h": round(_f(info.get("volume_24h")), 2),
         "sales_count": info.get("sales_count"),
@@ -470,6 +507,33 @@ def api_collection(slug):
         "models": models,
         "rates": rates(),
         "updated_text": _msk_now().strftime("%H:%M:%S"),
+    })
+
+
+@app.get("/api/lottie/<slug>")
+def api_lottie(slug):
+    slug = re.sub(r"[^a-z0-9\-]", "", slug.lower())[:80]
+    url = lottie_source(slug)
+    if not url:
+        return jsonify({"ok": False, "error": "not found"}), 404
+    with _lottie_raw_lock:
+        raw = _lottie_raw_cache.get(url)
+    if raw is None:
+        try:
+            req = urllib.request.Request(url, headers={
+                "User-Agent": UA,
+                "Accept": "application/json, */*",
+                "Referer": ORIGIN + "/market",
+            })
+            with urllib.request.urlopen(req, timeout=20) as r:
+                raw = r.read(3_000_000)
+            json.loads(raw.decode("utf-8", "replace"))
+            with _lottie_raw_lock:
+                _lottie_raw_cache[url] = raw
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 502
+    return app.response_class(raw, mimetype="application/json", headers={
+        "Cache-Control": "public, max-age=86400",
     })
 
 
