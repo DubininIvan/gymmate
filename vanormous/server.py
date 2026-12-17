@@ -98,7 +98,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126 Safari/537.36")
 
 # Наценки/комиссии, % от цены лота на бирже
-SHOP_FEE_PCT = 12.0     # комиссия магазина (наш заработок)
+SHOP_FEE_PCT = 6.0      # комиссия магазина (наш заработок), итоговая наценка 12% с трейдером и выводом
 TRADER_FEE_PCT = 5.0    # комиссия трейдера
 WITHDRAW_FEE_PCT = 1.0  # комиссия за вывод с биржи
 REFRESH_SEC = 5
