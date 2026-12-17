@@ -417,7 +417,7 @@ button:disabled{opacity:.55;cursor:default}
     <div class="coll-head" id="collHead"></div>
     <div class="models" id="modelsBar"></div>
     <div class="lots-tools">
-      <input id="serialQ" placeholder="Поиск по номеру: 14881" inputmode="numeric" autocomplete="off">
+      <input id="serialQ" placeholder="Поиск по номеру" inputmode="numeric" autocomplete="off">
       <select id="lotSort">
         <option value="listing">Сначала дешёвые</option>
         <option value="rarity">По редкости</option>
@@ -440,7 +440,7 @@ button:disabled{opacity:.55;cursor:default}
       <div class="upd" id="searchUpd"><span class="dot"></span>поиск</div>
     </div>
     <div class="search-panel">
-      <input id="sfQ" type="search" placeholder="Подарок, модель, #939 или ссылка t.me/nft" autocomplete="off">
+      <input id="sfQ" type="search" placeholder="Подарок, модель или ссылка t.me/nft" autocomplete="off">
       <input type="hidden" id="sfGift" value="">
       <input type="hidden" id="sfModel" value="">
       <input type="hidden" id="sfBackdrop" value="">
@@ -451,7 +451,7 @@ button:disabled{opacity:.55;cursor:default}
         <button type="button" class="picker-trigger" data-picker="model"><span class="pk-label">Модель</span><span class="pk-value" id="pkModelVal">Любая модель</span></button>
         <button type="button" class="picker-trigger" data-picker="backdrop"><span class="pk-label">Фон</span><span class="pk-value" id="pkBackdropVal">Любой фон</span></button>
         <button type="button" class="picker-trigger" data-picker="symbol"><span class="pk-label">Узор</span><span class="pk-value" id="pkSymbolVal">Любой узор</span></button>
-        <input id="sfSerial" placeholder="Номер (#939)" inputmode="numeric" autocomplete="off">
+        <input id="sfSerial" placeholder="Номер" inputmode="numeric" autocomplete="off">
       </div>
       <div class="sort-pills" id="sortPills">
         <button type="button" class="sort-pill active" data-sort="price">Дешевле</button>
@@ -1078,7 +1078,6 @@ function lotCard(it){
     '<div class="lot-img" style="' + esc(tgVars(it.colors)) + '">' +
       '<span class="lot-ph">' + esc(initials(it.gift_name || '')) + '</span>' +
       imgTag(it.thumb || it.art, it.title, 360) + lottieHtml +
-      '<span class="serial">#' + esc(it.serial) + '</span>' +
     '</div>' +
     '<div class="lot-body">' +
       '<div class="lot-model">' + esc(md.name || '—') +
@@ -1115,7 +1114,7 @@ function renderLots(){
     grid.innerHTML = '';
     $('lotsEmpty').style.display = 'block';
     $('lotsEmpty').textContent = lotsState.lookup
-      ? 'Лот с номером #' + lotsState.lookup + ' не найден в продаже'
+      ? 'Лот не найден в продаже'
       : 'Лотов в продаже не найдено';
     $('moreBtn').style.display = 'none';
     return;
@@ -1281,7 +1280,7 @@ function renderCart(){
   const itemsHtml = cart.map(x =>
     '<div class="cart-item">' +
       '<div class="cart-item-img" style="' + esc(tgVars(x.colors)) + '">' + imgTag(x.thumb, x.item_name, 96) + '</div>' +
-      '<div class="cart-item-info"><div class="cart-item-title">' + esc(x.item_name) + (x.serial ? ' <span class="muted small">#' + esc(x.serial) + '</span>' : '') + '</div>' +
+      '<div class="cart-item-info"><div class="cart-item-title">' + esc(x.item_name) + '</div>' +
         '<div class="cart-item-meta">' + esc([x.model, x.backdrop ? 'фон: ' + x.backdrop : '', x.symbol ? 'узор: ' + x.symbol : ''].filter(Boolean).join(' · ')) + '</div></div>' +
       '<div class="cart-item-price">' + fmtNum(x.price_rub) + ' ₽<div class="muted small">≈ ' + fmtNum(x.price_ton, 2) + ' TON</div></div>' +
       '<button class="btn-small btn-ghost" data-cart-remove="' + esc(x.id) + '">Убрать</button>' +
@@ -1696,7 +1695,7 @@ function openLot(it){
       mainHtml + lottieHtml +
       '<button type="button" class="lot-anim-toggle" id="lotAnimToggle"' + (lottieUrl ? '' : ' style="display:none"') + '>' + (lottieUrl ? 'Скин' : '') + '</button>' +
       '<div class="lot-hero-text">' +
-        '<div class="lot-hero-title">' + esc(it.gift_name) + ' <span>#' + esc(spacedSerial(it.serial)) + '</span></div>' +
+        '<div class="lot-hero-title">' + esc(it.gift_name) + '</div>' +
         '<div class="lot-hero-sub">' + esc(md.name || '') + '</div>' +
       '</div>' +
     '</div>' +
@@ -1817,10 +1816,10 @@ function openCheckout(items, isCart){
   const totalTon = items.reduce((s, x) => s + Number(x.price_ton || 0), 0);
   const first = items[0] || {};
   const summary = items.length === 1
-    ? '<div class="summary"><div><b>' + esc(first.item_name || first.title || first.gift_name) + (first.serial ? ' #' + esc(first.serial) : '') + '</b></div>' +
+    ? '<div class="summary"><div><b>' + esc(first.item_name || first.title || first.gift_name) + '</b></div>' +
       '<div style="margin-top:4px">' + fmtNum(totalRub) + ' ₽ · ' + fmtNum(totalTon, 2) + ' TON</div></div>'
     : '<div class="summary"><div><b>Корзина — ' + items.length + ' подарков</b></div>' +
-      '<div style="margin-top:4px">' + items.map(x => esc(x.item_name || x.gift_name) + (x.serial ? ' #' + esc(x.serial) : '')).join('; ') + '</div>' +
+      '<div style="margin-top:4px">' + items.map(x => esc(x.item_name || x.gift_name)).join('; ') + '</div>' +
       '<div style="margin-top:6px"><b>' + fmtNum(totalRub) + ' ₽</b> · ' + fmtNum(totalTon, 2) + ' TON</div></div>';
   box.innerHTML =
     '<button class="close" id="closeOrder">×</button>' +
