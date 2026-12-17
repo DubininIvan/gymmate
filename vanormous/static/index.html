@@ -245,45 +245,24 @@ button:disabled{opacity:.55;cursor:default}
 .cart-actions{display:flex;gap:8px;flex-wrap:wrap}
 .cart-actions .btn-primary{flex:1;min-width:180px}
 
-/* ---- анимация подарков ---- */
+/* ---- подарки: статичный фон, анимируются только активные Lottie ---- */
 .card .thumb,.lot-img,.lot-hero,.cart-item-img{perspective:700px}
 .card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img{
   transform-origin:50% 58%;backface-visibility:hidden;
-  animation:giftOrbit 5.2s ease-in-out infinite;
-  will-change:transform,filter;
 }
-.lot-hero img{animation-duration:6.4s;filter:drop-shadow(0 12px 24px rgba(0,0,0,.35))}
-.cart-item-img img{animation-duration:4.6s}
-.lot:nth-child(3n+1) .lot-img img,.card:nth-child(3n+1) .thumb img{animation-delay:-1.7s}
-.lot:nth-child(3n+2) .lot-img img,.card:nth-child(3n+2) .thumb img{animation-delay:-3.4s}
-.lot:nth-child(3n) .lot-img img,.card:nth-child(3n) .thumb img{animation-delay:-4.6s}
-.card .thumb::after,.lot-img::after{
-  content:'';position:absolute;inset:-30% -60%;z-index:3;pointer-events:none;
-  background:linear-gradient(115deg,transparent 42%,rgba(255,255,255,.22) 50%,transparent 58%);
-  animation:giftShine 5.8s linear infinite;
-}
+.lot-hero img{filter:drop-shadow(0 12px 24px rgba(0,0,0,.35))}
+.card .thumb::after,.lot-img::after{display:none}
 .gift-lottie{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;
-  overflow:hidden;pointer-events:none;opacity:0;transition:opacity .35s ease}
+  overflow:hidden;pointer-events:none;opacity:0;transition:opacity .25s ease}
 .gift-lottie.is-ready{opacity:1}
 .gift-lottie svg,.gift-lottie canvas{width:100%!important;height:100%!important;display:block}
 .card .thumb .gift-lottie,.lot-img .gift-lottie{padding:4px}
 .lot-hero .gift-lottie{padding:8px}
 .picker-avatar img{z-index:1}
 .picker-avatar .gift-lottie{inset:2px;z-index:3;padding:0}
-.has-lottie > img{opacity:0!important;animation:none!important}
-@keyframes giftOrbit{
-  0%,100%{transform:translateY(0) rotateY(-13deg) rotateZ(-1.2deg) scale(1.02);filter:drop-shadow(0 8px 14px rgba(0,0,0,.28))}
-  25%{transform:translateY(-4px) rotateY(0deg) rotateZ(0deg) scale(1.045);filter:drop-shadow(0 12px 18px rgba(0,0,0,.34))}
-  50%{transform:translateY(-6px) rotateY(13deg) rotateZ(1.2deg) scale(1.025);filter:drop-shadow(0 14px 20px rgba(0,0,0,.36))}
-  75%{transform:translateY(-4px) rotateY(0deg) rotateZ(0deg) scale(1.045);filter:drop-shadow(0 12px 18px rgba(0,0,0,.34))}
-}
-@keyframes giftShine{
-  0%,55%{transform:translateX(-70%) rotate(8deg);opacity:0}
-  65%{opacity:.85}
-  100%{transform:translateX(70%) rotate(8deg);opacity:0}
-}
+.has-lottie > img{opacity:0!important}
 @media (prefers-reduced-motion:reduce){
-  .card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img,.card .thumb::after,.lot-img::after,.view.active{animation:none!important}
+  .view.active{animation:none!important}
   .gift-lottie{display:none!important}
   .nav-btn{transition:none!important}
 }
@@ -583,8 +562,12 @@ function lazyImgTag(url, alt, w){
 }
 
 const LOTTIE_REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const LOTTIE_LOW_POWER = !!((navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+  (navigator.deviceMemory && navigator.deviceMemory <= 4));
+const LOTTIE_MAX_ACTIVE = LOTTIE_LOW_POWER ? 1 : 2;
 const lottieDataCache = new Map();
 const lottieTargets = new Set();
+const lottieActive = new Set();
 let lottieCheckTimer = null;
 let activePickerLottie = null;
 
@@ -601,7 +584,7 @@ function loadLottieData(url){
   const p = fetch(url, {mode:'cors', credentials:'omit', cache:'force-cache'})
     .then(r => { if (!r.ok) throw new Error('lottie ' + r.status); return r.json(); })
     .then(data => {
-      if (lottieDataCache.size >= 60){
+      if (lottieDataCache.size >= 30){
         const firstKey = lottieDataCache.keys().next().value;
         lottieDataCache.delete(firstKey);
       }
@@ -614,6 +597,7 @@ function loadLottieData(url){
 }
 function unmountLottie(el){
   if (!el) return;
+  lottieActive.delete(el);
   el.dataset.lottieState = '';
   if (el._lottieAnim){
     try { el._lottieAnim.destroy(); } catch(e){}
@@ -622,38 +606,50 @@ function unmountLottie(el){
   el.innerHTML = '';
   el.classList.remove('is-ready');
   if (el.parentElement) el.parentElement.classList.remove('has-lottie');
+  if (activePickerLottie === el) activePickerLottie = null;
+}
+function evictForLottie(el){
+  while (lottieActive.size >= LOTTIE_MAX_ACTIVE){
+    const victim = lottieActive.values().next().value;
+    if (!victim || victim === el) break;
+    unmountLottie(victim);
+  }
+}
+function isLottieVisible(el){
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom >= -100 && r.top <= innerHeight + 100;
 }
 async function mountLottie(el, force){
   if (!el || !el.isConnected || !window.lottie || LOTTIE_REDUCED) return;
   const url = el.dataset.lottie;
   if (!url || el._lottieAnim || el.dataset.lottieState === 'loading') return;
-  if (!force){
-    const r = el.getBoundingClientRect();
-    if (!(r.width > 0 && r.height > 0 && r.bottom >= -180 && r.top <= innerHeight + 180)) return;
-  }
+  if (!force && !isLottieVisible(el)) return;
+  evictForLottie(el);
+  if (lottieActive.size >= LOTTIE_MAX_ACTIVE && !lottieActive.has(el)) return;
+  lottieActive.add(el);
   el.dataset.lottieState = 'loading';
   const data = await loadLottieData(url);
   if (!data || !el.isConnected || el.dataset.lottieState !== 'loading'){
-    if (el.dataset.lottieState === 'loading') el.dataset.lottieState = '';
+    if (el.dataset.lottieState === 'loading') unmountLottie(el);
+    else lottieActive.delete(el);
     return;
   }
-  if (!force){
-    const r = el.getBoundingClientRect();
-    if (!(r.width > 0 && r.height > 0 && r.bottom >= -180 && r.top <= innerHeight + 180)){
-      el.dataset.lottieState = '';
-      return;
-    }
+  if (!force && !isLottieVisible(el)){
+    unmountLottie(el);
+    return;
   }
   try {
     el.innerHTML = '';
     const anim = window.lottie.loadAnimation({
-      container: el, renderer: 'svg', loop: true, autoplay: true, animationData: data,
-      rendererSettings: {preserveAspectRatio: 'xMidYMid meet', progressiveLoad: true, hideOnTransparent: true}
+      container: el, renderer: 'canvas', loop: true, autoplay: !document.hidden, animationData: data,
+      rendererSettings: {preserveAspectRatio: 'xMidYMid meet', clearCanvas: true, progressiveLoad: false}
     });
     el._lottieAnim = anim;
     el.dataset.lottieState = 'playing';
+    anim.setSubframe(false);
+    if (document.hidden) anim.pause();
     const ready = () => {
-      if (!el.isConnected || el._lottieAnim !== anim) return;
+      if (!el.isConnected || el._lottieAnim !== anim || el.dataset.lottieState !== 'playing') return;
       el.classList.add('is-ready');
       if (el.parentElement) el.parentElement.classList.add('has-lottie');
     };
@@ -662,37 +658,56 @@ async function mountLottie(el, force){
     if (anim.isLoaded) ready();
     setTimeout(ready, 350);
   } catch(e){
-    el.dataset.lottieState = '';
-    el.innerHTML = '';
+    unmountLottie(el);
   }
 }
 function checkLottieVisibility(){
   if (LOTTIE_REDUCED || !window.lottie) return;
+  const visible = [];
+  const visibleSet = new Set();
   lottieTargets.forEach(el => {
     if (!el.isConnected){
       lottieTargets.delete(el);
       unmountLottie(el);
       return;
     }
-    const r = el.getBoundingClientRect();
-    const vis = r.width > 0 && r.height > 0 && r.bottom >= -180 && r.top <= innerHeight + 180;
-    if (vis){
-      if (!el._lottieAnim && el.dataset.lottieState !== 'loading') mountLottie(el);
-    } else if (el._lottieAnim || el.dataset.lottieState === 'loading'){
-      unmountLottie(el);
+    if (isLottieVisible(el)){
+      visible.push(el);
+      visibleSet.add(el);
     }
   });
+  Array.from(lottieActive).forEach(el => {
+    if (el.dataset.lottieManual === '1') return;
+    if (!visibleSet.has(el)) unmountLottie(el);
+  });
+  for (const el of visible){
+    if (lottieActive.size >= LOTTIE_MAX_ACTIVE) break;
+    if (!lottieActive.has(el)) mountLottie(el);
+  }
 }
 function scheduleLottieCheck(delay){
   if (LOTTIE_REDUCED) return;
   clearTimeout(lottieCheckTimer);
   lottieCheckTimer = setTimeout(checkLottieVisibility, delay == null ? 70 : delay);
 }
+function previewLottie(el){
+  if (!el || !window.lottie || LOTTIE_REDUCED) return;
+  if (el._lottieAnim) return;
+  evictForLottie(el);
+  mountLottie(el, true);
+}
 function initGiftAnimations(root){
   if (!root || LOTTIE_REDUCED || !window.lottie) return;
   root.querySelectorAll('[data-lottie]').forEach(el => {
     if (el.dataset.lottieManual === '1' || !el.dataset.lottie) return;
     lottieTargets.add(el);
+    if (!el.dataset.lottieHoverBound){
+      el.dataset.lottieHoverBound = '1';
+      const host = el.parentElement || el;
+      host.addEventListener('pointerenter', () => previewLottie(el));
+      host.addEventListener('focusin', () => previewLottie(el));
+      host.addEventListener('pointerdown', () => previewLottie(el));
+    }
   });
   scheduleLottieCheck(0);
 }
@@ -701,7 +716,6 @@ function cleanupLottie(root){
   root.querySelectorAll('[data-lottie]').forEach(el => {
     lottieTargets.delete(el);
     unmountLottie(el);
-    if (activePickerLottie === el) activePickerLottie = null;
   });
   if (activePickerLottie && !activePickerLottie.isConnected){
     unmountLottie(activePickerLottie);
@@ -710,15 +724,25 @@ function cleanupLottie(root){
 }
 function previewPickerLottie(el){
   if (!el || !window.lottie || LOTTIE_REDUCED) return;
-  if (activePickerLottie && activePickerLottie !== el) unmountLottie(activePickerLottie);
   activePickerLottie = el;
-  mountLottie(el, true);
+  previewLottie(el);
+}
+function handleLottieVisibility(){
+  if (LOTTIE_REDUCED || !window.lottie) return;
+  if (document.hidden){
+    clearTimeout(lottieCheckTimer);
+    lottieActive.forEach(el => { if (el._lottieAnim) el._lottieAnim.pause(); });
+  } else {
+    lottieActive.forEach(el => { if (el._lottieAnim) el._lottieAnim.play(); });
+    scheduleLottieCheck(40);
+  }
 }
 if (!window.__lottieScrollBound){
   window.__lottieScrollBound = true;
-  window.addEventListener('scroll', () => scheduleLottieCheck(80), {passive: true});
-  window.addEventListener('resize', () => scheduleLottieCheck(100));
-  document.addEventListener('scroll', () => scheduleLottieCheck(80), {passive: true, capture: true});
+  window.addEventListener('scroll', () => scheduleLottieCheck(90), {passive: true});
+  window.addEventListener('resize', () => scheduleLottieCheck(120));
+  document.addEventListener('scroll', () => scheduleLottieCheck(90), {passive: true, capture: true});
+  document.addEventListener('visibilitychange', handleLottieVisibility);
 }
 
 /* ================= КАТАЛОГ ================= */
@@ -923,12 +947,10 @@ function tgVars(colors){
 function lotCard(it){
   const p = it.price || {};
   const md = it.model || {}, bd = it.backdrop || {};
-  const lottieUrl = it.lottie || lottieForSlug(it.slug);
-  const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '"></div>' : '';
   return '<div class="lot" data-id="' + esc(it.id) + '">' +
     '<div class="lot-img" style="' + esc(tgVars(it.colors)) + '">' +
       '<span class="lot-ph">' + esc(initials(it.gift_name || '')) + '</span>' +
-      imgTag(it.thumb || it.art, it.title, 360) + lottieHtml +
+      imgTag(it.thumb || it.art, it.title, 360) +
       '<span class="serial">#' + esc(it.serial) + '</span>' +
     '</div>' +
     '<div class="lot-body">' +
@@ -973,7 +995,6 @@ function renderLots(){
   $('lotsEmpty').style.display = 'none';
   grid.innerHTML = items.map(lotCard).join('');
   bindLotCards(grid, () => lotsState.items);
-  initGiftAnimations(grid);
   $('moreBtn').style.display = lotsState.nextCursor && !lotsState.lookup ? 'block' : 'none';
 }
 
@@ -1248,7 +1269,6 @@ function renderSearchResults(){
   empty.style.display = 'none';
   grid.innerHTML = items.map(lotCard).join('');
   bindLotCards(grid, () => searchState.items);
-  initGiftAnimations(grid);
   $('searchMore').style.display = searchState.nextCursor ? 'block' : 'none';
 }
 async function runSearch(reset){
@@ -1525,12 +1545,10 @@ function openLot(it){
   const modal = $('lotModal');
   const box = $('lotModalBox');
   cleanupLottie(box);
-  const lottieUrl = it.lottie || lottieForSlug(it.slug);
-  const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '"></div>' : '';
   box.innerHTML =
     '<button class="close" id="closeLot">×</button>' +
     '<div class="lot-hero" style="' + esc(tgVars(it.colors)) + '">' +
-      imgTag(it.art || it.image || it.thumb, it.title, 480) + lottieHtml +
+      imgTag(it.art || it.image || it.thumb, it.title, 480) +
       '<div class="lot-hero-text">' +
         '<div class="lot-hero-title">' + esc(it.gift_name) + ' <span>#' + esc(spacedSerial(it.serial)) + '</span></div>' +
         '<div class="lot-hero-sub">' + esc(md.name || '') + '</div>' +
@@ -1548,7 +1566,6 @@ function openLot(it){
       '<button class="btn-ghost" id="lotCart" style="flex:1">В корзину</button></div>';
   modal.classList.add('show');
   document.body.style.overflow = 'hidden';
-  initGiftAnimations(box);
   $('closeLot').onclick = closeModals;
   modal.onclick = (e) => { if (e.target === modal) closeModals(); };
   $('lotBuy').onclick = () => openOrder(it);
