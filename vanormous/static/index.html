@@ -586,6 +586,9 @@ const LOT_ANIM_MAX = LOTTIE_MAX_ACTIVE;
 const lotAnimTargets = new Set();
 const lotAnimActive = new Set();
 let lotAnimCheckTimer = null;
+const IS_TOUCH = !!((window.matchMedia && (window.matchMedia('(hover: none)').matches ||
+  window.matchMedia('(pointer: coarse)').matches)) || navigator.maxTouchPoints > 0);
+let pickerAutoPreviewTimer = null;
 
 function lottieForSlug(slug){
   if (!slug) return '';
@@ -740,8 +743,29 @@ function cleanupLottie(root){
 }
 function previewPickerLottie(el){
   if (!el || !window.lottie || LOTTIE_REDUCED) return;
+  if (activePickerLottie && activePickerLottie !== el) unmountLottie(activePickerLottie);
   activePickerLottie = el;
   previewLottie(el);
+}
+function pickerAutoPreview(force){
+  if ((!IS_TOUCH && !force) || pickerKind !== 'gift') return;
+  const modal = $('pickerModal'), root = $('pickerList');
+  if (!modal || !modal.classList.contains('show') || !root) return;
+  const rr = root.getBoundingClientRect();
+  if (!rr.height) return;
+  const visible = Array.from(root.querySelectorAll('.picker-item')).filter(el => {
+    const r = el.getBoundingClientRect();
+    return r.bottom >= rr.top && r.top <= rr.bottom && el.querySelector('.picker-lottie');
+  });
+  if (!visible.length) return;
+  const chosen = visible.find(el => el.classList.contains('sel')) || visible[0];
+  const layer = chosen.querySelector('.picker-lottie');
+  if (layer && activePickerLottie !== layer) previewPickerLottie(layer);
+}
+function schedulePickerAutoPreview(delay){
+  if (!IS_TOUCH) return;
+  clearTimeout(pickerAutoPreviewTimer);
+  pickerAutoPreviewTimer = setTimeout(() => pickerAutoPreview(false), delay == null ? 120 : delay);
 }
 function isLotAnimVisible(img){
   if (!img || !img.isConnected) return false;
@@ -1298,7 +1322,10 @@ function observePickerImages(){
   const root = $('pickerList');
   if (!root || root.dataset.imgScrollBound) return;
   root.dataset.imgScrollBound = '1';
-  root.addEventListener('scroll', loadPickerImages, {passive: true});
+  root.addEventListener('scroll', () => {
+    loadPickerImages();
+    schedulePickerAutoPreview(140);
+  }, {passive: true});
 }
 
 function rarityInfo(pct){
@@ -1516,6 +1543,7 @@ function pickerRarityGroup(item){
   return 'all';
 }
 function renderPickerList(){
+  clearTimeout(pickerAutoPreviewTimer);
   cleanupLottie($('pickerList'));
   activePickerLottie = null;
   const q = ($('pickerSearch').value || '').trim().toLowerCase();
@@ -1554,6 +1582,7 @@ function renderPickerList(){
     }
   });
   observePickerImages();
+  schedulePickerAutoPreview(120);
 }
 async function openPicker(kind){
   pickerKind = kind;
@@ -1563,6 +1592,7 @@ async function openPicker(kind){
   pickerFilter = 'all';
   $('pickerChips').style.display = 'none';
   $('pickerChips').innerHTML = '';
+  clearTimeout(pickerAutoPreviewTimer);
   cleanupLottie($('pickerList'));
   activePickerLottie = null;
   $('pickerList').scrollTop = 0;
@@ -1591,6 +1621,7 @@ async function openPicker(kind){
   renderPickerList();
 }
 function closePicker(){
+  clearTimeout(pickerAutoPreviewTimer);
   cleanupLottie($('pickerList'));
   activePickerLottie = null;
   $('pickerModal').classList.remove('show');
