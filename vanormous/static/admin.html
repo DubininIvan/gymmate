@@ -908,7 +908,7 @@ async function loadCatalog(){
       '<td class="num">' + fmt(c.sales_count) + '</td></tr>'
     ).join('');
     $('content').innerHTML =
-      '<h2>Каталог</h2><div class="sub">Коллекции на витрине: ' + items.length + ' · курсы TON $' + fmt(d.rates.ton_usd, 3) + ' / USD ' + fmt(d.rates.usd_rub, 2) + ' ₽ · комиссии: магазин ' + d.fees_cfg.shop + '% · трейдер ' + d.fees_cfg.trader + '% · вывод ' + d.fees_cfg.withdraw + '%</div>' +
+      '<h2>Каталог</h2><div class="sub">Коллекции на витрине: ' + items.length + ' · курсы TON $' + fmt(d.rates.ton_usd, 3) + ' / USD ' + fmt(d.rates.usd_rub, 2) + ' ₽ · комиссии: магазин ' + d.fees_cfg.shop + '% · трейдер ' + d.fees_cfg.trader + '% · вывод ' + d.fees_cfg.withdraw + '% · фикс. +' + d.fees_cfg.fixed_ton + ' TON</div>' +
       '<div class="toolbar"><a class="btn btn-sm btn-ghost" href="/" target="_blank" style="text-decoration:none">Открыть витрину ↗</a></div>' +
       '<div class="panel"><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Коллекция</th><th class="num">Floor</th><th class="num">Цена от ₽</th><th class="num">Цена от TON</th><th class="num">Объём 24ч</th><th class="num">Продаж</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   } catch(e){ $('content').innerHTML = '<div class="empty">Не удалось загрузить каталог: ' + esc(e.message) + '</div>'; }
@@ -937,6 +937,7 @@ async function loadSettings(){
             '<div class="k">Магазин</div><div class="v">' + s.fees.shop + '%</div>' +
             '<div class="k">Трейдер</div><div class="v">' + s.fees.trader + '%</div>' +
             '<div class="k">Вывод</div><div class="v">' + s.fees.withdraw + '%</div>' +
+            '<div class="k">Фиксированная надбавка</div><div class="v">' + s.fees.fixed_ton + ' TON</div>' +
           '</div>' +
         '</div>' +
       '</div>' +

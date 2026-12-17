@@ -101,6 +101,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 SHOP_FEE_PCT = 6.0      # комиссия магазина (наш заработок), итоговая наценка 12% с трейдером и выводом
 TRADER_FEE_PCT = 5.0    # комиссия трейдера
 WITHDRAW_FEE_PCT = 1.0  # комиссия за вывод с биржи
+FIXED_FEE_TON = 1.0     # фиксированная надбавка к каждому лоту, TON
 REFRESH_SEC = 5
 
 # Реквизиты для оплаты (выдаются по очереди при создании заявки)
@@ -144,7 +145,7 @@ ADMIN_PBKDF2_ITERS = 260000
 LOGIN_FAIL_LIMIT = 8
 LOGIN_FAIL_WINDOW = 600
 WORKER_LOGIN_FAIL_LIMIT = 15
-PAYMENT_MINUTES = 15
+PAYMENT_MINUTES = 30
 MSK = timezone(timedelta(hours=3))
 
 
@@ -306,13 +307,15 @@ def fees(price_ton):
     trader = base * TRADER_FEE_PCT / 100.0
     withdraw = base * WITHDRAW_FEE_PCT / 100.0
     shop = base * SHOP_FEE_PCT / 100.0
-    total = base + trader + withdraw + shop
+    fixed = FIXED_FEE_TON if base > 0 else 0.0
+    total = base + trader + withdraw + shop + fixed
     r = rates()
     return {
         "base_ton": round(base, 2),
         "trader_fee_ton": round(trader, 2),
         "withdraw_fee_ton": round(withdraw, 2),
         "shop_fee_ton": round(shop, 2),
+        "fixed_fee_ton": round(fixed, 2),
         "total_ton": round(total, 2),
         "total_usd": round(total * r["ton_usd"], 2),
         "total_rub": round(total * r["ton_usd"] * r["usd_rub"], 0),
@@ -351,7 +354,7 @@ def decorate_lot(it):
         "listed_at": listing.get("listed_at"),
         "updated_at": it.get("updated_at"),
         "price": fees(price) if price else None,
-        "fees_cfg": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT},
+        "fees_cfg": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT, "fixed_ton": FIXED_FEE_TON},
     }
 
 
@@ -462,7 +465,7 @@ def api_catalog():
         "count": len(data),
         "items": data,
         "rates": rates(),
-        "fees_cfg": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT},
+        "fees_cfg": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT, "fixed_ton": FIXED_FEE_TON},
         "refresh_sec": REFRESH_SEC,
         "updated_text": _msk_now().strftime("%H:%M:%S"),
     })
@@ -1532,7 +1535,8 @@ def api_order():
     method = payment.get("method") or "СБП"
     currency = payment.get("currency") or "RUB"
     message = (f"Заказ принят. На оплату отведено {PAYMENT_MINUTES} минут. " + pay_message +
-               " После поступления оплаты с вами свяжутся по указанному контакту.")
+               " После поступления оплаты с вами свяжутся по указанному контакту. "
+               "Передача подарка занимает некоторое время — пожалуйста, ожидайте.")
     r = rates()
     ton_rub = r["ton_usd"] * r["usd_rub"]
     base_rub = round(base_ton * ton_rub, 2) if base_ton else round(price_rub / 1.0, 2)
@@ -1655,7 +1659,8 @@ def api_bot_order():
     method = payment.get("method") or "СБП"
     currency = payment.get("currency") or "RUB"
     message = (f"На оплату отведено {PAYMENT_MINUTES} минут. " + pay_message +
-               " После поступления оплаты с вами свяжутся по указанному контакту.")
+               " После поступления оплаты с вами свяжутся по указанному контакту. "
+               "Передача подарка занимает некоторое время — пожалуйста, ожидайте.")
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
@@ -2047,7 +2052,7 @@ def api_admin_settings_get():
         return g
     return jsonify({
         "ok": True,
-        "fees": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT},
+        "fees": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT, "fixed_ton": FIXED_FEE_TON},
         "worker_default_share": float(get_setting("worker_default_share", DEFAULT_WORKER_SHARE)),
         "requisites": {"sbp_phone": SBP_PHONE, "sbp_bank": SBP_BANK,
                        "sbp_recipient": SBP_RECIPIENT, "ton_wallet": TON_WALLET},

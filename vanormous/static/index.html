@@ -383,8 +383,8 @@ button:disabled{opacity:.55;cursor:default}
       <b>О магазине.</b> Vanormous — витрина коллекционных (NFT) подарков и других подарков Telegram.
       Цены указаны в рублях и TON; итоговая цена уже включает все комиссии — дополнительных доплат нет.
       <b>Как купить:</b> выберите коллекцию и подарок → «Купить» → укажите контакт (@username или телефон) и способ оплаты
-      (СБП — Т-Банк или TON) → нажмите «Оформить заказ» — появятся реквизиты для оплаты (на оплату отведено 15 минут),
-      переведите сумму и нажмите «Подтвердить оплату». Заказ обрабатывает сотрудник магазина; при вопросах пишите в поддержку:
+      (СБП — Т-Банк или TON) → нажмите «Оформить заказ» — появятся реквизиты для оплаты (на оплату отведено 30 минут),
+      переведите сумму и нажмите «Подтвердить оплату». Передача подарка занимает некоторое время — пожалуйста, ожидайте. Заказ обрабатывает сотрудник магазина; при вопросах пишите в поддержку:
       <a href="https://t.me/vanormous_ceo" target="_blank" rel="noopener">Telegram @vanormous_ceo</a>,
       <a href="https://t.me/VanormousHuds" target="_blank" rel="noopener">@VanormousHuds</a>,
       <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a>.
@@ -1292,7 +1292,7 @@ function renderCart(){
     '<div class="cart-total"><div><div class="muted small">Подарков: ' + cart.length + '</div><b>' + fmtNum(tot.rub) + ' ₽</b> <span class="muted small">≈ ' + fmtNum(tot.ton, 2) + ' TON</span></div>' +
     '<button class="btn-small btn-ghost" id="cartClear">Очистить корзину</button></div>' +
     '<div class="cart-actions"><button class="btn-primary" id="cartCheckout">Оформить заказ одним платежом</button></div>' +
-    '<div class="hint">Один заказ на все подарки, один платёж и одни реквизиты. На оплату отведено 15 минут.</div>';
+    '<div class="hint">Один заказ на все подарки, один платёж и одни реквизиты. На оплату отведено 30 минут. После оплаты передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
   box.querySelectorAll('[data-cart-remove]').forEach(b => b.onclick = () => removeFromCart(b.dataset.cartRemove));
   $('cartClear').onclick = () => { if (cart.length && confirm('Очистить корзину?')){ cart = []; saveCart(); renderCart(); } };
   $('cartCheckout').onclick = () => openCheckout(cart.slice(), true);
@@ -1655,11 +1655,11 @@ function startPayTimer(deadlineTs){
       const m = Math.floor(left / 60), s = left % 60;
       el.className = 'pay-timer';
       el.innerHTML = '<b>Осталось на оплату: ' + m + ':' + String(s).padStart(2, '0') + '</b>' +
-        '<span>На оплату заказа отведено 15 минут. После перевода нажмите «Подтвердить оплату».</span>';
+        '<span>На оплату заказа отведено 30 минут. После перевода нажмите «Подтвердить оплату». Передача подарка занимает некоторое время — пожалуйста, ожидайте.</span>';
     } else {
       el.className = 'pay-timer expired';
       el.innerHTML = '<b>Просрочка времени оплаты</b>' +
-        '<span>Срок в 15 минут прошёл, заявка не отменена. Если вы уже перевели деньги — нажмите «Подтвердить оплату» или свяжитесь с нами.</span>';
+        '<span>Срок в 30 минут прошёл, заявка не отменена. Если вы уже перевели деньги — нажмите «Подтвердить оплату» или свяжитесь с нами.</span>';
     }
   }
   tick();
@@ -1836,7 +1836,7 @@ function openCheckout(items, isCart){
       '<option value="RUB">Рубли (₽)</option><option value="TON">TON</option></select></div>' +
     '<div class="field"><label>Комментарий (необязательно)</label><textarea id="oComment" placeholder="Пожелания…"></textarea></div>' +
     '<button class="btn-primary" id="oSubmit">Оформить заказ</button>' +
-    '<div class="hint">Реквизиты для оплаты появятся после оформления заказа. На оплату отведено 15 минут. После перевода нажмите «Подтвердить оплату».</div>';
+    '<div class="hint">Реквизиты для оплаты появятся после оформления заказа. На оплату отведено 30 минут. После перевода нажмите «Подтвердить оплату». Передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
 
   function syncCurrency(){
     const method = $('oMethod').value;
@@ -1903,7 +1903,7 @@ function openCheckout(items, isCart){
         '<div style="height:8px"></div>' +
         '<button class="btn-ghost" id="okClose" style="width:100%">Закрыть</button></div>';
       bindCopy(box);
-      startPayTimer(Number(data.payment_deadline_ts) || (Math.floor(Date.now() / 1000) + 15 * 60));
+      startPayTimer(Number(data.payment_deadline_ts) || (Math.floor(Date.now() / 1000) + 30 * 60));
       $('closeOrder2').onclick = closeModals;
       $('okClose').onclick = closeModals;
       $('payConfirm').onclick = async () => {
