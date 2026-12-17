@@ -1353,7 +1353,7 @@ def _telegram_token():
 
 
 def _telegram_admin_chat():
-    return TELEGRAM_ADMIN_CHAT_ID or (get_setting("telegram_admin_chat_id", "") or "") or DEFAULT_TELEGRAM_ADMIN_CHAT_ID
+    return TELEGRAM_ADMIN_CHAT_ID or DEFAULT_TELEGRAM_ADMIN_CHAT_ID or (get_setting("telegram_admin_chat_id", "") or "")
 
 
 def _send_email_sync(subject, body):
@@ -2412,6 +2412,8 @@ def api_health_telegram():
     out = {
         "token_configured": token_ok,
         "admin_chat_configured": bool(chat_id),
+        "admin_chat_source": "env" if TELEGRAM_ADMIN_CHAT_ID else ("default" if DEFAULT_TELEGRAM_ADMIN_CHAT_ID else "setting"),
+        "admin_chat_tail": str(chat_id)[-4:] if chat_id else "",
         "token_valid": False,
         "admin_chat_reachable": False,
     }
