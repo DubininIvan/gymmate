@@ -762,8 +762,7 @@ async function loadWorkers(){
       '<div class="w-token">' +
         '<span class="muted small">Токен:</span><code>' + esc(w.token) + '</code>' +
         '<button class="btn btn-sm btn-ghost" data-copy-token="' + esc(w.token) + '">Копировать</button>' +
-        '<button class="btn btn-sm btn-ghost" data-copy-link="' + esc(location.origin + '/token/' + w.token) + '">Копировать ссылку входа</button>' +
-        '<a class="btn btn-sm btn-ghost" href="/token/' + encodeURIComponent(w.token) + '" target="_blank" style="text-decoration:none">Открыть кабинет ↗</a>' +
+        (w.token_expires_at ? '<span class="muted small">действует до ' + esc(String(w.token_expires_at).replace('T', ' ').slice(0, 16)) + '</span>' : '') +
         '<button class="btn btn-sm btn-ghost" data-regen="' + w.id + '">Новый токен</button>' +
       '</div>' +
       '<div class="w-token">' +
@@ -970,7 +969,7 @@ async function loadSettings(){
         '<div class="kv">' +
           '<div class="k">Витрина</div><div class="v"><a href="/" target="_blank">/</a></div>' +
           '<div class="k">Админ-панель</div><div class="v">/admin</div>' +
-          '<div class="k">Кабинет работника</div><div class="v">/token (или персональная ссылка /token/ТОКЕН)</div>' +
+          '<div class="k">Кабинет работника</div><div class="v">/token — токен вводится вручную (ссылки с токеном отключены)</div>' +
         '</div>' +
       '</div>';
     $('cpPhone').onclick = () => copyText(req.sbp_phone);
@@ -984,9 +983,10 @@ async function loadSettings(){
     const pwSave = $('pwSave');
     if (pwSave) pwSave.onclick = async () => {
       try {
-        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ current_password: $('pwCur').value, new_password: $('pwNew').value }) });
-        toast('Пароль изменён');
+        const pr = await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ current_password: $('pwCur').value, new_password: $('pwNew').value }) });
+        toast(pr.re_auth ? 'Пароль изменён. Войдите заново.' : 'Пароль изменён');
         $('pwCur').value = ''; $('pwNew').value = '';
+        if (pr.re_auth){ TOKEN = ''; localStorage.removeItem('van_admin_token'); showLogin(); }
       } catch(e){ toast(e.message); }
     };
   } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }

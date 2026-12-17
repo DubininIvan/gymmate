@@ -1886,6 +1886,7 @@ function openCheckout(items, isCart){
       });
       const data = await r.json();
       if (!data.ok) throw new Error(data.error || 'Ошибка');
+      const confirmToken = data.confirm_token || '';
       if (isCart){ cart = []; saveCart(); }
       const pm = data.payment || {};
       pm.order_id = data.order_id;
@@ -1911,7 +1912,7 @@ function openCheckout(items, isCart){
         try {
           const rr = await fetch('/api/order/confirm', {
             method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ order_id: data.order_id })
+            body: JSON.stringify({ order_id: data.order_id, confirm_token: confirmToken })
           });
           const cd = await rr.json();
           if (!cd.ok) throw new Error(cd.error || 'Ошибка');

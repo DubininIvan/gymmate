@@ -144,7 +144,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     <img class="login-logo" src="/static/logo.png" alt="Vanormous">
     <h1>Кабинет работника</h1>
     <p>Введите ваш персональный токен. Сюда приходят заявки клиентов — берите их в работу и отмечайте выполнение.</p>
-    <input id="loginTok" placeholder="Например, VN-AB12CD34" autocomplete="off" spellcheck="false">
+    <input id="loginTok" placeholder="Введите персональный токен" autocomplete="off" spellcheck="false">
     <button class="btn" id="loginBtn">Войти</button>
     <div class="err" id="loginErr"></div>
   </div>
@@ -260,6 +260,8 @@ async function api(url, opts){
   let d = {};
   try { d = await r.json(); } catch(e){}
   if (r.status === 401 && url.indexOf('/api/worker/login') === -1){
+    WT = '';
+    try { localStorage.removeItem('van_worker_token'); } catch(e){}
     showLogin();
     throw new Error('Требуется вход по токену');
   }
@@ -605,16 +607,6 @@ $('logoutBtn').onclick = () => {
 $('refreshBtn').onclick = () => { refreshHeader(); loadTab(); };
 
 (function init(){
-  let urlToken = '';
-  const m = location.pathname.match(/^\/token\/([^\/]+)/);
-  if (m) urlToken = decodeURIComponent(m[1]);
-  const qp = new URLSearchParams(location.search).get('token');
-  if (qp) urlToken = qp;
-  if (urlToken){
-    $('loginTok').value = urlToken;
-    tryLogin(urlToken.trim());
-    return;
-  }
   if (!WT){ showLogin(); return; }
   refreshHeader();
   api('/api/worker/me').then(() => enterApp()).catch(() => showLogin());

@@ -139,6 +139,11 @@ STATUS_REJECT = "отклонена"
 ACTIVE_STATUSES = (STATUS_NEW, STATUS_PAID, STATUS_WORK)
 DEFAULT_WORKER_SHARE = 30.0
 ADMIN_SESSION_DAYS = 7
+WORKER_TOKEN_DAYS = 180
+ADMIN_PBKDF2_ITERS = 260000
+LOGIN_FAIL_LIMIT = 8
+LOGIN_FAIL_WINDOW = 600
+WORKER_LOGIN_FAIL_LIMIT = 15
 PAYMENT_MINUTES = 15
 MSK = timezone(timedelta(hours=3))
 
@@ -161,6 +166,7 @@ EMAIL_FROM = (os.environ.get("EMAIL_FROM") or SMTP_FROM or "onboarding@resend.de
 ORDER_EMAIL_TO = (os.environ.get("ORDER_EMAIL_TO") or SMTP_USER).strip()
 TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+BOT_API_SECRET = (os.environ.get("BOT_API_SECRET") or "").strip()
 
 app = Flask(__name__, static_folder=None)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800
@@ -407,7 +413,7 @@ def token_page():
 
 @app.get("/token/<worker_token>")
 def token_page_with_token(worker_token):
-    return send_from_directory(STATIC_DIR, "token.html")
+    return redirect("/token", code=302)
 
 
 @app.get("/terms")
@@ -838,6 +844,7 @@ def init_db():
         ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
         ("updated_at", "TEXT"), ("source", "TEXT"),
         ("requisite_id", "TEXT"), ("requisites_text", "TEXT"), ("items_json", "TEXT"),
+        ("confirm_token", "TEXT"),
     ]
     for col, typ in extra_cols:
         if col not in cols:
@@ -850,7 +857,8 @@ def init_db():
             share_pct REAL DEFAULT 30,
             active INTEGER DEFAULT 1,
             created_at TEXT,
-            telegram_chat_id TEXT
+            telegram_chat_id TEXT,
+            token_expires_at TEXT
         )
     """)
     if USE_PG:
@@ -860,6 +868,10 @@ def init_db():
         wcols = {r[1] for r in db.execute("PRAGMA table_info(workers)").fetchall()}
     if "telegram_chat_id" not in wcols:
         db.execute("ALTER TABLE workers ADD COLUMN telegram_chat_id TEXT")
+    if "token_expires_at" not in wcols:
+        db.execute("ALTER TABLE workers ADD COLUMN token_expires_at TEXT")
+    _worker_exp = (datetime.now() + timedelta(days=WORKER_TOKEN_DAYS)).isoformat(timespec="seconds")
+    db.execute("UPDATE workers SET token_expires_at=? WHERE token_expires_at IS NULL OR token_expires_at=''", (_worker_exp,))
     db.execute(f"""
         CREATE TABLE IF NOT EXISTS order_events (
             id {pk},
@@ -900,15 +912,81 @@ def set_setting(key, value):
 
 
 def _hash_pw(pw):
-    return hashlib.sha256(("vanormous::" + pw).encode("utf-8")).hexdigest()
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("ascii"), ADMIN_PBKDF2_ITERS)
+    return f"pbkdf2_sha256${ADMIN_PBKDF2_ITERS}${salt}${dk.hex()}"
+
+
+def _verify_pw_hash(pw, stored):
+    stored = str(stored or "")
+    if stored.startswith("pbkdf2_sha256$"):
+        try:
+            _, iters, salt, digest = stored.split("$", 3)
+            dk = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("ascii"), int(iters))
+            return secrets.compare_digest(dk.hex(), digest)
+        except Exception:
+            return False
+    legacy = hashlib.sha256(("vanormous::" + pw).encode("utf-8")).hexdigest()
+    return secrets.compare_digest(legacy, stored)
+
+
+def _admin_password_configured():
+    return bool((os.environ.get("ADMIN_PASSWORD") or "").strip()) or bool(get_setting("admin_password_hash"))
 
 
 def _admin_password_ok(pw):
-    env_pw = os.environ.get("ADMIN_PASSWORD")
+    env_pw = os.environ.get("ADMIN_PASSWORD") or ""
     if env_pw:
-        return pw == env_pw
-    stored = get_setting("admin_password_hash") or _hash_pw("admin123")
-    return _hash_pw(pw) == stored
+        return secrets.compare_digest(str(pw), env_pw)
+    stored = get_setting("admin_password_hash")
+    if not stored:
+        return False
+    if _verify_pw_hash(pw, stored):
+        if not str(stored).startswith("pbkdf2_sha256$"):
+            try:
+                set_setting("admin_password_hash", _hash_pw(pw))
+            except Exception:
+                pass
+        return True
+    return False
+
+
+_login_events = {}
+_login_lock = threading.Lock()
+
+
+def _client_ip():
+    xff = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return xff or (request.headers.get("CF-Connecting-IP") or "").strip() or (request.remote_addr or "unknown")
+
+
+def _login_retry_after(bucket, limit, window):
+    now = time.time()
+    with _login_lock:
+        arr = _login_events.get(bucket)
+        if not arr:
+            return 0
+        arr[:] = [t for t in arr if now - t < window]
+        if not arr:
+            _login_events.pop(bucket, None)
+            return 0
+        if len(arr) >= limit:
+            return max(1, int(window - (now - arr[0])) + 1)
+    return 0
+
+
+def _login_record(bucket, window=LOGIN_FAIL_WINDOW):
+    now = time.time()
+    with _login_lock:
+        arr = _login_events.setdefault(bucket, [])
+        arr.append(now)
+        if len(arr) > 100:
+            del arr[:-100]
+
+
+def _login_clear(bucket):
+    with _login_lock:
+        _login_events.pop(bucket, None)
 
 
 def _admin_token():
@@ -938,14 +1016,31 @@ def _admin_guard():
     return jsonify({"ok": False, "error": "Требуется вход администратора"}), 401
 
 
+def _worker_token_expired(w):
+    if w is None:
+        return True
+    try:
+        exp = w["token_expires_at"] if "token_expires_at" in w.keys() else None
+    except Exception:
+        exp = None
+    if not exp:
+        return True
+    try:
+        return datetime.fromisoformat(str(exp)) <= datetime.now()
+    except Exception:
+        return True
+
+
 def _worker_check():
-    t = (request.headers.get("X-Worker-Token") or request.args.get("token") or "").strip()
+    t = (request.headers.get("X-Worker-Token") or "").strip()
     if not t:
         return None
     db = get_db()
     row = db.execute("SELECT * FROM workers WHERE token=?", (t,)).fetchone()
     db.close()
     if not row or not row["active"]:
+        return None
+    if _worker_token_expired(row):
         return None
     return row
 
@@ -958,7 +1053,8 @@ def _worker_guard():
 
 def _worker_public(w):
     return {"id": w["id"], "name": w["name"], "share_pct": w["share_pct"],
-            "active": bool(w["active"]), "token": w["token"]}
+            "active": bool(w["active"]), "token": w["token"],
+            "token_expires_at": (w["token_expires_at"] if "token_expires_at" in w.keys() else "") or ""}
 
 
 def _pick_worker(db):
@@ -1104,6 +1200,18 @@ def _order_by_public(db, public_id):
     return db.execute("SELECT * FROM orders WHERE public_id=?", (public_id,)).fetchone()
 
 
+def _new_public_id(db):
+    for _ in range(10):
+        pid = "VN-" + secrets.token_hex(5).upper()
+        if not db.execute("SELECT 1 FROM orders WHERE public_id=?", (pid,)).fetchone():
+            return pid
+    return "VN-" + secrets.token_hex(16).upper()
+
+
+def _bot_secret_expected():
+    return (os.environ.get("BOT_API_SECRET") or "").strip() or TELEGRAM_BOT_TOKEN
+
+
 def _apply_status(db, order, new_status, actor, note=""):
     old = order["status"] or ""
     now = datetime.now().isoformat(timespec="seconds")
@@ -1156,6 +1264,7 @@ def _fmt_msk(value):
 
 def _order_json(row):
     d = dict(row)
+    d.pop("confirm_token", None)
     d["order_id"] = d.get("public_id")
     d["worker_fee_rub"] = round(float(d.get("worker_fee_rub") or 0), 2)
     d["profit_rub"] = round(float(d.get("profit_rub") or 0), 2)
@@ -1328,6 +1437,14 @@ def _worker_chat_id(db, worker_id):
 
 @app.post("/api/order")
 def api_order():
+    order_bucket = "order:" + _client_ip()
+    wait = _login_retry_after(order_bucket, 20, LOGIN_FAIL_WINDOW)
+    if wait:
+        resp = jsonify({"ok": False, "error": "Слишком много попыток оформления. Попробуйте позже."})
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(wait)
+        return resp
+    _login_record(order_bucket)
     data = request.get_json(force=True, silent=True) or {}
     contact = (data.get("contact") or "").strip()
     if len(contact) < 2:
@@ -1430,8 +1547,9 @@ def api_order():
          worker_id, base_rub, profit_rub, 0.0, now,
          requisite.get("id") or "", requisites_text, json.dumps(items, ensure_ascii=False)),
     )
-    public_id = f"VN-{1000 + oid}"
-    db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
+    public_id = _new_public_id(db)
+    confirm_token = secrets.token_urlsafe(32)
+    db.execute("UPDATE orders SET public_id=?, confirm_token=? WHERE id=?", (public_id, confirm_token, oid))
     _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен")
     db.commit()
     worker_chat = _worker_chat_id(db, worker_id)
@@ -1446,6 +1564,7 @@ def api_order():
     return jsonify({
         "ok": True,
         "order_id": public_id,
+        "confirm_token": confirm_token,
         "status": STATUS_NEW,
         "method": method,
         "currency": currency,
@@ -1463,13 +1582,18 @@ def api_order():
 def api_order_confirm():
     data = request.get_json(force=True, silent=True) or {}
     order_id = str(data.get("order_id") or "").strip()
-    if not order_id:
-        return jsonify({"ok": False, "error": "Не указан номер заказа"}), 400
+    confirm_token = str(data.get("confirm_token") or "").strip()
+    if not order_id or not confirm_token:
+        return jsonify({"ok": False, "error": "Не указан номер заказа или токен подтверждения"}), 400
     db = get_db()
     row = _order_by_public(db, order_id)
     if not row:
         db.close()
         return jsonify({"ok": False, "error": "Заказ не найден"}), 404
+    stored = (row["confirm_token"] if "confirm_token" in row.keys() else "") or ""
+    if not stored or not secrets.compare_digest(confirm_token, stored):
+        db.close()
+        return jsonify({"ok": False, "error": "Неверный токен подтверждения заказа"}), 403
     changed = False
     if row["status"] not in (STATUS_PAID, STATUS_WORK, STATUS_DONE):
         _apply_status(db, row, STATUS_PAID, "Клиент", "Клиент нажал «Подтвердить оплату»")
@@ -1495,6 +1619,20 @@ def api_order_confirm():
 
 @app.post("/api/bot/order")
 def api_bot_order():
+    expected = _bot_secret_expected()
+    supplied = (request.headers.get("X-Bot-Secret") or "").strip()
+    if not expected:
+        return jsonify({"ok": False, "error": "Приём заказов из бота не настроен"}), 503
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        return jsonify({"ok": False, "error": "Неавторизованный запрос"}), 401
+    bot_bucket = "botorder:" + _client_ip()
+    wait = _login_retry_after(bot_bucket, 60, LOGIN_FAIL_WINDOW)
+    if wait:
+        resp = jsonify({"ok": False, "error": "Слишком много заказов. Попробуйте позже."})
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(wait)
+        return resp
+    _login_record(bot_bucket)
     data = request.get_json(force=True, silent=True) or {}
     name = (data.get("item_name") or "").strip()[:200]
     contact = (data.get("contact") or "").strip()[:200]
@@ -1504,7 +1642,7 @@ def api_bot_order():
         price_rub = float(data.get("price_rub") or 0)
     except (TypeError, ValueError):
         price_rub = 0
-    if price_rub <= 0:
+    if not (price_rub > 0 and price_rub <= 10_000_000):
         return jsonify({"ok": False, "error": "Неверная цена"}), 400
     method_hint = (data.get("method") or "auto").strip()[:60] or "auto"
     comment = (data.get("comment") or "").strip()[:500]
@@ -1527,8 +1665,9 @@ def api_bot_order():
          comment, STATUS_NEW, worker_id, 0.0, price_rub, 0.0, now, "bot",
          requisite.get("id") or "", requisites_text),
     )
-    public_id = f"VN-{1000 + oid}"
-    db.execute("UPDATE orders SET public_id=? WHERE id=?", (public_id, oid))
+    public_id = _new_public_id(db)
+    confirm_token = secrets.token_urlsafe(32)
+    db.execute("UPDATE orders SET public_id=?, confirm_token=? WHERE id=?", (public_id, confirm_token, oid))
     _log_event(db, oid, "Telegram-бот", "created", "", STATUS_NEW, "Заказ из Telegram-бота")
     db.commit()
     worker_chat = _worker_chat_id(db, worker_id)
@@ -1540,7 +1679,7 @@ def api_bot_order():
         "requisites_text": requisites_text,
     }, worker_chat)
     return jsonify({
-        "ok": True, "order_id": public_id, "price_rub": price_rub,
+        "ok": True, "order_id": public_id, "confirm_token": confirm_token, "price_rub": price_rub,
         "status": STATUS_NEW, "method": method, "currency": currency,
         "requisites_text": requisites_text, "payment": payment,
         "message": message, "payment_minutes": PAYMENT_MINUTES,
@@ -1549,30 +1688,50 @@ def api_bot_order():
 
 @app.get("/api/orders")
 def api_orders():
+    g = _admin_guard()
+    if g:
+        return g
     db = get_db()
     rows = db.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 50").fetchall()
     db.close()
-    return jsonify({"ok": True, "orders": [dict(r) for r in rows]})
+    out = []
+    for r in rows:
+        d = dict(r)
+        d.pop("confirm_token", None)
+        out.append(d)
+    return jsonify({"ok": True, "orders": out})
 
 
 # ================== АДМИН-ПАНЕЛЬ ==================
 
 @app.post("/api/admin/login")
 def api_admin_login():
+    bucket = "admin:" + _client_ip()
+    wait = _login_retry_after(bucket, LOGIN_FAIL_LIMIT, LOGIN_FAIL_WINDOW)
+    if wait:
+        resp = jsonify({"ok": False, "error": "Слишком много попыток входа. Попробуйте через " + str(wait) + " с."})
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(wait)
+        return resp
     data = request.get_json(force=True, silent=True) or {}
     pw = (data.get("password") or "").strip()
+    if not _admin_password_configured():
+        return jsonify({"ok": False, "error": "Вход администратора не настроен: задайте ADMIN_PASSWORD на сервере"}), 503
     if not _admin_password_ok(pw):
+        _login_record(bucket)
         return jsonify({"ok": False, "error": "Неверный пароль"}), 401
+    _login_clear(bucket)
     token = secrets.token_urlsafe(24)
     now = datetime.now()
     db = get_db()
+    db.execute("DELETE FROM admin_sessions WHERE expires_at < ?", (now.isoformat(timespec="seconds"),))
     db.execute("INSERT INTO admin_sessions (token, created_at, expires_at) VALUES (?,?,?)",
                (token, now.isoformat(timespec="seconds"),
                 (now + timedelta(days=ADMIN_SESSION_DAYS)).isoformat(timespec="seconds")))
     db.commit()
     db.close()
     resp = jsonify({"ok": True, "token": token})
-    resp.set_cookie("admin_session", token, httponly=True, samesite="Lax", max_age=ADMIN_SESSION_DAYS * 86400)
+    resp.set_cookie("admin_session", token, httponly=True, secure=True, samesite="Lax", max_age=ADMIN_SESSION_DAYS * 86400)
     return resp
 
 
@@ -1585,7 +1744,7 @@ def api_admin_logout():
         db.commit()
         db.close()
     resp = jsonify({"ok": True})
-    resp.delete_cookie("admin_session")
+    resp.delete_cookie("admin_session", httponly=True, secure=True, samesite="Lax")
     return resp
 
 
@@ -1760,6 +1919,7 @@ def api_admin_workers():
             "id": w["id"], "name": w["name"], "token": w["token"], "share_pct": w["share_pct"],
             "active": bool(w["active"]), "created_at": w["created_at"],
             "created_ts": _parse_ts(w["created_at"]),
+            "token_expires_at": (w["token_expires_at"] if "token_expires_at" in w.keys() else "") or "",
             "telegram_chat_id": (w["telegram_chat_id"] if "telegram_chat_id" in w.keys() else "") or "",
             "orders_total": len(rows), "active_count": active, "done_count": len(done),
             "revenue_done": round(sum(float(r["price_rub"] or 0) for r in done), 2),
@@ -1784,15 +1944,18 @@ def api_admin_worker_create():
     except (TypeError, ValueError):
         share = float(default_share)
     share = max(0.0, min(100.0, share))
-    token = "VN-" + secrets.token_hex(4).upper()
+    token = "VN-" + secrets.token_hex(16).upper()
+    now = datetime.now()
+    expires_at = (now + timedelta(days=WORKER_TOKEN_DAYS)).isoformat(timespec="seconds")
     db = get_db()
-    wid = db.insert_id("INSERT INTO workers (name, token, share_pct, active, created_at) VALUES (?,?,?,?,?)",
-                       (name, token, share, 1, datetime.now().isoformat(timespec="seconds")))
+    wid = db.insert_id("INSERT INTO workers (name, token, share_pct, active, created_at, token_expires_at) VALUES (?,?,?,?,?,?)",
+                       (name, token, share, 1, now.isoformat(timespec="seconds"), expires_at))
     db.commit()
     w = db.execute("SELECT * FROM workers WHERE id=?", (wid,)).fetchone()
     db.close()
     return jsonify({"ok": True, "worker": {"id": w["id"], "name": w["name"], "token": w["token"],
-                                           "share_pct": w["share_pct"], "active": True}})
+                                           "share_pct": w["share_pct"], "active": True,
+                                           "token_expires_at": w["token_expires_at"]}})
 
 
 @app.post("/api/admin/workers/update")
@@ -1820,18 +1983,21 @@ def api_admin_worker_update():
     if data.get("active") is not None:
         active = 1 if data.get("active") else 0
     token = w["token"]
+    expires_at = (w["token_expires_at"] if "token_expires_at" in w.keys() else "") or ""
     if data.get("regenerate_token"):
-        token = "VN-" + secrets.token_hex(4).upper()
+        token = "VN-" + secrets.token_hex(16).upper()
+        expires_at = (datetime.now() + timedelta(days=WORKER_TOKEN_DAYS)).isoformat(timespec="seconds")
     tg_chat = (w["telegram_chat_id"] if "telegram_chat_id" in w.keys() else "") or ""
     if "telegram_chat_id" in data:
         tg_chat = str(data.get("telegram_chat_id") or "").strip()
-    db.execute("UPDATE workers SET name=?, share_pct=?, active=?, token=?, telegram_chat_id=? WHERE id=?",
-               (name, share, active, token, tg_chat, w["id"]))
+    db.execute("UPDATE workers SET name=?, share_pct=?, active=?, token=?, telegram_chat_id=?, token_expires_at=? WHERE id=?",
+               (name, share, active, token, tg_chat, expires_at, w["id"]))
     db.commit()
     nw = db.execute("SELECT * FROM workers WHERE id=?", (w["id"],)).fetchone()
     db.close()
     return jsonify({"ok": True, "worker": {"id": nw["id"], "name": nw["name"], "token": nw["token"],
                                            "share_pct": nw["share_pct"], "active": bool(nw["active"]),
+                                           "token_expires_at": (nw["token_expires_at"] if "token_expires_at" in nw.keys() else "") or "",
                                            "telegram_chat_id": (nw["telegram_chat_id"] if "telegram_chat_id" in nw.keys() else "") or ""}})
 
 
@@ -1911,14 +2077,20 @@ def api_admin_settings_post():
         set_setting("worker_default_share", v)
     pw = (data.get("new_password") or "").strip()
     if pw:
-        if len(pw) < 4:
-            return jsonify({"ok": False, "error": "Пароль слишком короткий (минимум 4 символа)"}), 400
+        if len(pw) < 10:
+            return jsonify({"ok": False, "error": "Пароль слишком короткий (минимум 10 символов)"}), 400
         if os.environ.get("ADMIN_PASSWORD"):
             return jsonify({"ok": False, "error": "Пароль задан через переменную окружения ADMIN_PASSWORD"}), 400
         cur = (data.get("current_password") or "").strip()
         if not _admin_password_ok(cur):
+            _login_record("admin:" + _client_ip())
             return jsonify({"ok": False, "error": "Неверный текущий пароль"}), 400
         set_setting("admin_password_hash", _hash_pw(pw))
+        db = get_db()
+        db.execute("DELETE FROM admin_sessions")
+        db.commit()
+        db.close()
+        return jsonify({"ok": True, "re_auth": True, "message": "Пароль изменён. Войдите заново."})
     return jsonify({"ok": True})
 
 
@@ -1926,13 +2098,22 @@ def api_admin_settings_post():
 
 @app.post("/api/worker/login")
 def api_worker_login():
+    bucket = "worker:" + _client_ip()
+    wait = _login_retry_after(bucket, WORKER_LOGIN_FAIL_LIMIT, LOGIN_FAIL_WINDOW)
+    if wait:
+        resp = jsonify({"ok": False, "error": "Слишком много попыток входа. Попробуйте через " + str(wait) + " с."})
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(wait)
+        return resp
     data = request.get_json(force=True, silent=True) or {}
     token = (data.get("token") or "").strip()
     db = get_db()
     w = db.execute("SELECT * FROM workers WHERE token=?", (token,)).fetchone()
     db.close()
-    if not w or not w["active"]:
-        return jsonify({"ok": False, "error": "Токен не найден или отключён"}), 401
+    if not w or not w["active"] or _worker_token_expired(w):
+        _login_record(bucket)
+        return jsonify({"ok": False, "error": "Токен не найден, отключён или истёк"}), 401
+    _login_clear(bucket)
     return jsonify({"ok": True, "worker": _worker_public(w)})
 
 
