@@ -301,7 +301,7 @@ button:disabled{opacity:.55;cursor:default}
 .picker-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 16px 8px}
 .picker-title{font-size:18px;font-weight:800;letter-spacing:-.2px}
 .picker-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
-.picker-close{background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:10px;font-size:20px;line-height:1;flex:0 0 32px}
+.picker-close{background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:10px;font-size:18px;line-height:1;flex:0 0 32px;padding:0;display:flex;align-items:center;justify-content:center}
 .picker-search-wrap{padding:0 16px 8px}
 .picker-search-wrap input{width:100%;background-color:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .picker-chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px 8px}
@@ -562,9 +562,18 @@ function initials(name){
 }
 function chgClass(c){ if (c === null || c === undefined) return 'flat'; return c > 0 ? 'up' : (c < 0 ? 'dn' : 'flat'); }
 function chgText(c){ if (c === null || c === undefined) return '—'; return (c > 0 ? '+' : '') + Number(c).toFixed(1) + '%'; }
-function imgTag(url, alt){
+function thumbUrl(url, w){
   if (!url) return '';
-  return '<img src="' + esc(url) + '" alt="' + esc(alt || '') + '" loading="lazy" onerror="this.remove()">';
+  if (url.startsWith('/') || url.startsWith('data:') || url.startsWith('blob:')) return url;
+  return '/api/thumb?u=' + encodeURIComponent(url) + '&w=' + (w || 240);
+}
+function imgTag(url, alt, w){
+  if (!url) return '';
+  return '<img src="' + esc(thumbUrl(url, w)) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async" onerror="this.remove()">';
+}
+function lazyImgTag(url, alt, w){
+  if (!url) return '';
+  return '<img data-src="' + esc(thumbUrl(url, w)) + '" alt="' + esc(alt || '') + '" decoding="async" onerror="this.remove()">';
 }
 
 /* ================= КАТАЛОГ ================= */
@@ -598,7 +607,7 @@ function renderCatalog(){
       '<div class="thumb">' +
         '<span class="rank">#' + it.rank + '</span>' +
         '<span class="chg ' + chgClass(it.change) + '">' + chgText(it.change) + '</span>' +
-        '<span>' + esc(initials(it.name)) + '</span>' + imgTag(it.image, it.name) +
+        '<span>' + esc(initials(it.name)) + '</span>' + imgTag(it.image, it.name, 300) +
       '</div>' +
       '<div class="nm">' + esc(it.name) + '</div>' +
       '<div class="sub">лоты от floor ' + fmtNum(it.floor_ton, 2) + ' TON</div>' +
@@ -713,7 +722,7 @@ function renderCollectionHead(){
   const d = collInfo;
   if (!d) return;
   $('collHead').innerHTML =
-    '<div class="coll-img"><span>' + esc(initials(d.name)) + '</span>' + imgTag(d.image, d.name) + '</div>' +
+    '<div class="coll-img"><span>' + esc(initials(d.name)) + '</span>' + imgTag(d.image, d.name, 220) + '</div>' +
     '<div class="coll-meta">' +
       '<h2>' + esc(d.name) + '</h2>' +
       '<div class="cstats">' +
@@ -763,7 +772,7 @@ function lotCard(it){
   return '<div class="lot" data-id="' + esc(it.id) + '">' +
     '<div class="lot-img" style="' + esc(tgVars(it.colors)) + '">' +
       '<span class="lot-ph">' + esc(initials(it.gift_name || '')) + '</span>' +
-      imgTag(it.thumb || it.art, it.title) +
+      imgTag(it.thumb || it.art, it.title, 360) +
       '<span class="serial">#' + esc(it.serial) + '</span>' +
     '</div>' +
     '<div class="lot-body">' +
@@ -963,7 +972,7 @@ function renderCart(){
   }
   const itemsHtml = cart.map(x =>
     '<div class="cart-item">' +
-      '<div class="cart-item-img" style="' + esc(tgVars(x.colors)) + '">' + imgTag(x.thumb, x.item_name) + '</div>' +
+      '<div class="cart-item-img" style="' + esc(tgVars(x.colors)) + '">' + imgTag(x.thumb, x.item_name, 96) + '</div>' +
       '<div class="cart-item-info"><div class="cart-item-title">' + esc(x.item_name) + (x.serial ? ' <span class="muted small">#' + esc(x.serial) + '</span>' : '') + '</div>' +
         '<div class="cart-item-meta">' + esc([x.model, x.backdrop ? 'фон: ' + x.backdrop : '', x.symbol ? 'узор: ' + x.symbol : ''].filter(Boolean).join(' · ')) + '</div></div>' +
       '<div class="cart-item-price">' + fmtNum(x.price_rub) + ' ₽<div class="muted small">≈ ' + fmtNum(x.price_ton, 2) + ' TON</div></div>' +
@@ -984,6 +993,30 @@ function renderCart(){
 /* ================= КРАФТОВЫЙ ПОИСК ================= */
 let searchOptionsCache = {};
 let pickerKind = null, pickerAllItems = [], pickerFilter = 'all', pickerSelected = '';
+
+function loadPickerImages(){
+  const root = $('pickerList');
+  if (!root) return;
+  const rr = root.getBoundingClientRect();
+  root.querySelectorAll('img[data-src]').forEach(im => {
+    const r = im.getBoundingClientRect();
+    if (r.bottom >= rr.top - 180 && r.top <= rr.bottom + 180){
+      const src = im.getAttribute('data-src');
+      if (src){
+        im.loading = 'eager';
+        im.src = src;
+        im.removeAttribute('data-src');
+      }
+    }
+  });
+}
+function observePickerImages(){
+  loadPickerImages();
+  const root = $('pickerList');
+  if (!root || root.dataset.imgScrollBound) return;
+  root.dataset.imgScrollBound = '1';
+  root.addEventListener('scroll', loadPickerImages, {passive: true});
+}
 
 function rarityInfo(pct){
   if (pct === null || pct === undefined || pct === '') return { cls: 'rar-common', label: 'Обычная' };
@@ -1211,7 +1244,7 @@ function renderPickerList(){
   $('pickerList').innerHTML = items.map(it => {
     const hue = pickerHue(it.label);
     const avatar = it.image
-      ? '<div class="picker-avatar"><span>' + esc(initials(it.label)) + '</span>' + imgTag(it.image, it.label) + '</div>'
+      ? '<div class="picker-avatar"><span>' + esc(initials(it.label)) + '</span>' + lazyImgTag(it.image, it.label, 96) + '</div>'
       : '<div class="picker-avatar" style="background:linear-gradient(135deg,hsl(' + hue + ',65%,32%),hsl(' + ((hue + 55) % 360) + ',70%,48%))">' + esc(initials(it.label)) + '</div>';
     const meta = [];
     if (it.rarityLabel) meta.push('<span class="rar-badge ' + it.rarityClass + '">' + esc(it.rarityLabel) + (it.rarityPct != null ? ' · ' + esc(it.rarityPct) + '%' : '') + '</span>');
@@ -1225,6 +1258,7 @@ function renderPickerList(){
   $('pickerList').querySelectorAll('.picker-item').forEach(el => {
     el.onclick = () => choosePickerValue(pickerKind, el.dataset.val);
   });
+  observePickerImages();
 }
 async function openPicker(kind){
   pickerKind = kind;
@@ -1234,6 +1268,7 @@ async function openPicker(kind){
   pickerFilter = 'all';
   $('pickerChips').style.display = 'none';
   $('pickerChips').innerHTML = '';
+  $('pickerList').scrollTop = 0;
   $('pickerList').innerHTML = '<div class="picker-empty">Загружаю варианты…</div>';
   $('pickerModal').classList.add('show');
   document.body.style.overflow = 'hidden';
@@ -1318,7 +1353,7 @@ function openLot(it){
   box.innerHTML =
     '<button class="close" id="closeLot">×</button>' +
     '<div class="lot-hero" style="' + esc(tgVars(it.colors)) + '">' +
-      imgTag(it.art || it.image || it.thumb, it.title) +
+      imgTag(it.art || it.image || it.thumb, it.title, 480) +
       '<div class="lot-hero-text">' +
         '<div class="lot-hero-title">' + esc(it.gift_name) + ' <span>#' + esc(spacedSerial(it.serial)) + '</span></div>' +
         '<div class="lot-hero-sub">' + esc(md.name || '') + '</div>' +

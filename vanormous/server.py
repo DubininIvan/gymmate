@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 import re
@@ -11,10 +12,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
-from flask import Flask, jsonify, redirect, request, send_from_directory
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory
+from PIL import Image
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -165,6 +168,10 @@ _token = {"value": None, "expires": 0.0}
 _tok_lock = threading.Lock()
 _cache = {}
 _cache_lock = threading.Lock()
+_thumb_cache = OrderedDict()
+_thumb_lock = threading.Lock()
+_THUMB_HOSTS = {"cdn.changes.tg", "art.salestracker.tg"}
+_THUMB_MAX = 800
 
 
 def _headers(token=None):
@@ -393,6 +400,54 @@ def _security_headers(resp):
 @app.get("/static/<path:path>")
 def static_files(path):
     return send_from_directory(STATIC_DIR, path)
+
+
+def _get_thumb(url, width):
+    key = (url, width)
+    with _thumb_lock:
+        cached_data = _thumb_cache.get(key)
+        if cached_data:
+            _thumb_cache.move_to_end(key)
+            return cached_data
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
+        "Referer": ORIGIN + "/market",
+    })
+    with urllib.request.urlopen(req, timeout=15) as r:
+        raw = r.read(6_000_000)
+    im = Image.open(io.BytesIO(raw)).convert("RGBA")
+    im.thumbnail((width, width), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, format="WEBP", quality=82, method=4)
+    data = out.getvalue()
+    with _thumb_lock:
+        _thumb_cache[key] = data
+        while len(_thumb_cache) > _THUMB_MAX:
+            _thumb_cache.popitem(last=False)
+    return data
+
+
+@app.get("/api/thumb")
+def api_thumb():
+    url = (request.args.get("u") or "").strip()
+    try:
+        width = int(request.args.get("w") or 96)
+    except (TypeError, ValueError):
+        width = 96
+    width = max(32, min(480, width))
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc not in _THUMB_HOSTS:
+        return jsonify({"ok": False, "error": "bad image url"}), 400
+    try:
+        data = _get_thumb(url, width)
+    except Exception:
+        data = None
+    if not data:
+        return redirect(url, code=302)
+    resp = Response(data, mimetype="image/webp")
+    resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
+    return resp
 
 
 @app.get("/api/catalog")
