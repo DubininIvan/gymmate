@@ -1395,6 +1395,30 @@ def _telegram_async(chat_id, text):
     threading.Thread(target=_telegram_send_sync, args=(str(chat_id), text), daemon=True).start()
 
 
+def _telegram_api_call(method, params=None):
+    token = _telegram_token()
+    if not token:
+        return None, "token_not_configured"
+    url = "https://api.telegram.org/bot" + token + "/" + method
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            j = json.loads(r.read().decode("utf-8", "replace"))
+        if not j.get("ok"):
+            return None, str(j.get("description") or "telegram_error")[:160]
+        return j.get("result") or {}, ""
+    except urllib.error.HTTPError as exc:
+        try:
+            j = json.loads(exc.read().decode("utf-8", "replace"))
+            return None, str(j.get("description") or "http_error")[:160]
+        except Exception:
+            return None, "http_error"
+    except Exception:
+        return None, "network_error"
+
+
 def _order_notify_text(o):
     items = o.get("items") or []
     lines = ["Заказ " + str(o.get("public_id") or "")]
@@ -2337,6 +2361,43 @@ def api_health():
         "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
     }
     return jsonify(payload), (200 if db_ok else 503)
+
+
+_telegram_diag_cache = {"ts": 0.0, "data": None}
+
+
+@app.get("/api/health/telegram")
+def api_health_telegram():
+    now = time.time()
+    cached = _telegram_diag_cache.get("data")
+    if cached is not None and now - float(_telegram_diag_cache.get("ts") or 0) < 30:
+        return jsonify(cached)
+    token_ok = bool(_telegram_token())
+    chat_id = _telegram_admin_chat()
+    out = {
+        "token_configured": token_ok,
+        "admin_chat_configured": bool(chat_id),
+        "token_valid": False,
+        "admin_chat_reachable": False,
+    }
+    if token_ok:
+        me, merr = _telegram_api_call("getMe")
+        out["token_valid"] = bool(me)
+        if me:
+            out["bot_username"] = me.get("username") or ""
+        elif merr:
+            out["bot_error"] = merr
+    if token_ok and chat_id:
+        chat, cerr = _telegram_api_call("getChat", {"chat_id": chat_id})
+        out["admin_chat_reachable"] = bool(chat)
+        if chat:
+            out["admin_chat_type"] = chat.get("type") or ""
+        elif cerr:
+            out["chat_error"] = cerr
+    out["ok"] = bool(out.get("token_valid") and out.get("admin_chat_reachable"))
+    _telegram_diag_cache["ts"] = now
+    _telegram_diag_cache["data"] = out
+    return jsonify(out)
 
 
 @app.route("/<path:any_path>")
