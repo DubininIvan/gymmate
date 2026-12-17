@@ -1234,6 +1234,7 @@ function cartItemFromLot(it){
     model: md.name || '',
     model_display: (md.name || '') + (md.rarity ? ' (' + md.rarity + '%)' : ''),
     backdrop: bd.name || '',
+    platform: it.platform || it.venue || '',
     symbol: sy.name || '',
     thumb: it.thumb || it.art || it.image || '',
     colors: it.colors || {},
@@ -1858,6 +1859,7 @@ function openCheckout(items, isCart){
       item_name: x.item_name || x.title || x.gift_name,
       model: x.model_display || x.model || '',
       backdrop: x.backdrop || '',
+      platform: x.platform || '',
       serial: x.serial || '',
       base_ton: x.base_ton || 0,
       price_ton: x.price_ton || 0,
@@ -1871,7 +1873,7 @@ function openCheckout(items, isCart){
     if (items.length === 1 && payloadItems[0]){
       Object.assign(body, {
         slug: payloadItems[0].slug, item_name: payloadItems[0].item_name,
-        model: payloadItems[0].model, backdrop: payloadItems[0].backdrop, serial: payloadItems[0].serial,
+        model: payloadItems[0].model, backdrop: payloadItems[0].backdrop, platform: payloadItems[0].platform, serial: payloadItems[0].serial,
         base_ton: payloadItems[0].base_ton, price_ton: payloadItems[0].price_ton,
         price_usd: payloadItems[0].price_usd, price_rub: payloadItems[0].price_rub
       });
