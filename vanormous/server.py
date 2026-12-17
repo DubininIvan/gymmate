@@ -1,3 +1,4 @@
+import gzip
 import hashlib
 import json
 import mimetypes
@@ -12,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
@@ -229,6 +231,9 @@ _lottie_map = None
 _lottie_lock = threading.Lock()
 _lottie_raw_cache = {}
 _lottie_raw_lock = threading.Lock()
+_lot_anim_cache = OrderedDict()
+_lot_anim_lock = threading.Lock()
+_LOT_ANIM_CACHE_MAX = 80
 
 
 def lottie_source(slug):
@@ -532,6 +537,48 @@ def api_lottie(slug):
                 _lottie_raw_cache[url] = raw
         except Exception as exc:
             return jsonify({"ok": False, "error": str(exc)}), 502
+    return app.response_class(raw, mimetype="application/json", headers={
+        "Cache-Control": "public, max-age=86400",
+    })
+
+
+@app.get("/api/lot-animation/<slug>/<serial>")
+def api_lot_animation(slug, serial):
+    slug = re.sub(r"[^a-z0-9\-]", "", slug.lower())[:80]
+    serial = re.sub(r"[^0-9]", "", str(serial))[:20]
+    if not slug or not serial:
+        return jsonify({"ok": False, "error": "bad lot"}), 400
+    key = slug + "-" + serial
+    with _lot_anim_lock:
+        raw = _lot_anim_cache.get(key)
+        if raw is not None:
+            _lot_anim_cache.move_to_end(key)
+            return app.response_class(raw, mimetype="application/json", headers={
+                "Cache-Control": "public, max-age=86400",
+            })
+    hdr = {
+        "User-Agent": UA,
+        "Accept": "application/x-tgsticker, application/json, */*",
+        "Referer": "https://fragment.com/",
+    }
+    try:
+        req = urllib.request.Request("https://nft.fragment.com/gift/" + key + ".tgs", headers=hdr)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            gz = r.read(2_000_000)
+        raw = gzip.decompress(gz)
+        json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        try:
+            req = urllib.request.Request("https://nft.fragment.com/gift/" + key + ".lottie.json", headers=hdr)
+            with urllib.request.urlopen(req, timeout=15) as r:
+                raw = r.read(3_000_000)
+            json.loads(raw.decode("utf-8", "replace"))
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 502
+    with _lot_anim_lock:
+        _lot_anim_cache[key] = raw
+        while len(_lot_anim_cache) > _LOT_ANIM_CACHE_MAX:
+            _lot_anim_cache.popitem(last=False)
     return app.response_class(raw, mimetype="application/json", headers={
         "Cache-Control": "public, max-age=86400",
     })

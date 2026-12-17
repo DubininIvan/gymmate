@@ -258,8 +258,8 @@ button:disabled{opacity:.55;cursor:default}
   overflow:hidden;pointer-events:none;opacity:0;transition:opacity .25s ease}
 .gift-lottie.is-ready{opacity:1}
 .gift-lottie svg,.gift-lottie canvas{width:100%!important;height:100%!important;display:block}
-.card .thumb .gift-lottie,.lot-img .gift-lottie{padding:4px}
-.lot-hero .gift-lottie{padding:8px}
+.card .thumb .gift-lottie{padding:4px}
+.lot-img .gift-lottie,.lot-hero .gift-lottie{padding:0}
 .picker-avatar img{z-index:1}
 .picker-avatar .gift-lottie{inset:2px;z-index:3;padding:0}
 .has-lottie > img:not(.lot-hero-bg){opacity:0!important;animation:none!important}
@@ -591,6 +591,10 @@ function lottieForSlug(slug){
   if (c && c.lottie) return c.lottie;
   if (collInfo && collInfo.slug === slug && collInfo.lottie) return collInfo.lottie;
   return '';
+}
+function lotAnimUrl(it){
+  if (!it || !it.slug || it.serial === null || it.serial === undefined || it.serial === '') return '';
+  return '/api/lot-animation/' + encodeURIComponent(it.slug) + '/' + encodeURIComponent(it.serial);
 }
 function loadLottieData(url){
   if (!url) return Promise.resolve(null);
@@ -1068,10 +1072,12 @@ function tgVars(colors){
 function lotCard(it){
   const p = it.price || {};
   const md = it.model || {}, bd = it.backdrop || {};
+  const lottieUrl = lotAnimUrl(it);
+  const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '"></div>' : '';
   return '<div class="lot" data-id="' + esc(it.id) + '">' +
     '<div class="lot-img" style="' + esc(tgVars(it.colors)) + '">' +
       '<span class="lot-ph">' + esc(initials(it.gift_name || '')) + '</span>' +
-      imgTag(it.thumb || it.art, it.title, 360) +
+      imgTag(it.thumb || it.art, it.title, 360) + lottieHtml +
       '<span class="serial">#' + esc(it.serial) + '</span>' +
     '</div>' +
     '<div class="lot-body">' +
@@ -1117,6 +1123,7 @@ function renderLots(){
   $('lotsEmpty').style.display = 'none';
   grid.innerHTML = items.map(lotCard).join('');
   bindLotCards(grid, () => lotsState.items);
+  initGiftAnimations(grid);
   $('moreBtn').style.display = lotsState.nextCursor && !lotsState.lookup ? 'block' : 'none';
 }
 
@@ -1395,6 +1402,7 @@ function renderSearchResults(){
   empty.style.display = 'none';
   grid.innerHTML = items.map(lotCard).join('');
   bindLotCards(grid, () => searchState.items);
+  initGiftAnimations(grid);
   $('searchMore').style.display = searchState.nextCursor ? 'block' : 'none';
 }
 async function runSearch(reset){
@@ -1678,17 +1686,15 @@ function openLot(it){
   const modal = $('lotModal');
   const box = $('lotModalBox');
   cleanupLottie(box);
-  const lottieUrl = it.lottie || lottieForSlug(it.slug);
+  const lottieUrl = lotAnimUrl(it);
   const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '" data-lottie-manual="1"></div>' : '';
-  const bgUrl = it.thumb || it.art || it.image || '';
   const mainUrl = it.art || it.image || it.thumb || '';
-  const bgHtml = bgUrl ? '<img class="lot-hero-bg" src="' + esc(bgUrl) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '';
   const mainHtml = mainUrl ? '<img class="lot-hero-main" src="' + esc(mainUrl) + '" alt="' + esc(it.title || '') + '" decoding="async" onerror="this.remove()">' : '';
   box.innerHTML =
     '<button class="close" id="closeLot">×</button>' +
     '<div class="lot-hero" style="' + esc(tgVars(it.colors)) + '">' +
-      bgHtml + mainHtml + lottieHtml +
-      '<button type="button" class="lot-anim-toggle" id="lotAnimToggle"' + (lottieUrl ? '' : ' style="display:none"') + '>Анимация</button>' +
+      mainHtml + lottieHtml +
+      '<button type="button" class="lot-anim-toggle" id="lotAnimToggle"' + (lottieUrl ? '' : ' style="display:none"') + '>' + (lottieUrl ? 'Скин' : '') + '</button>' +
       '<div class="lot-hero-text">' +
         '<div class="lot-hero-title">' + esc(it.gift_name) + ' <span>#' + esc(spacedSerial(it.serial)) + '</span></div>' +
         '<div class="lot-hero-sub">' + esc(md.name || '') + '</div>' +
@@ -1710,6 +1716,14 @@ function openLot(it){
   const animBtn = $('lotAnimToggle');
   const layer = box.querySelector('.gift-lottie');
   if (animBtn && layer && lottieUrl){
+    const revertIfFailed = () => setTimeout(() => {
+      if (!layer._lottieAnim && layer.dataset.lottieState !== 'loading') animBtn.textContent = 'Анимация';
+    }, 3200);
+    const startAnim = () => {
+      previewLottie(layer);
+      animBtn.textContent = 'Скин';
+      revertIfFailed();
+    };
     animBtn.onclick = () => {
       const active = layer._lottieAnim || layer.dataset.lottieState === 'loading';
       if (active){
@@ -1718,13 +1732,10 @@ function openLot(it){
         animBtn.textContent = 'Анимация';
         scheduleLottieCheck(80);
       } else {
-        previewLottie(layer);
-        animBtn.textContent = 'Скин';
-        setTimeout(() => {
-          if (!layer._lottieAnim && layer.dataset.lottieState !== 'loading') animBtn.textContent = 'Анимация';
-        }, 3200);
+        startAnim();
       }
     };
+    startAnim();
   }
   $('closeLot').onclick = closeModals;
   modal.onclick = (e) => { if (e.target === modal) closeModals(); };
