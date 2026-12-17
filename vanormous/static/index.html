@@ -138,7 +138,7 @@ button:disabled{opacity:.55;cursor:default}
 .more{display:block;margin:16px auto 0;padding:12px 22px}
 
 .modal-bg{position:fixed;inset:0;background:rgba(5,6,15,.78);backdrop-filter:blur(4px);
-  z-index:80;display:none;align-items:flex-start;justify-content:center;padding:20px 14px;overflow-y:auto}
+  z-index:110;display:none;align-items:flex-start;justify-content:center;padding:20px 14px;overflow-y:auto}
 .modal-bg.show{display:flex}
 .modal{width:100%;max-width:560px;background:var(--card);border:1px solid var(--line);
   border-radius:18px;padding:18px;margin:auto;position:relative}
@@ -216,7 +216,7 @@ button:disabled{opacity:.55;cursor:default}
 .h-sup:hover{border-color:var(--accent)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);
   background:#26304d;color:#fff;padding:11px 18px;border-radius:12px;font-size:13.5px;
-  opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center}
+  opacity:0;pointer-events:none;transition:.22s;z-index:130;max-width:86vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .topnav{display:flex;gap:8px;max-width:1200px;margin:10px auto 0;overflow-x:auto;padding-bottom:2px}
 .nav-btn{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-size:13px;padding:8px 12px;border-radius:10px;white-space:nowrap;
@@ -276,6 +276,69 @@ button:disabled{opacity:.55;cursor:default}
 @media (prefers-reduced-motion:reduce){
   .card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img,.card .thumb::after,.lot-img::after,.view.active{animation:none!important}
   .nav-btn{transition:none!important}
+}
+
+/* ---- пикеры крафтового поиска ---- */
+.picker-trigger{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;
+  background:linear-gradient(135deg,var(--card2),#14162f);border:1px solid var(--line);border-radius:14px;padding:10px 12px;
+  min-height:58px;overflow:hidden;transition:border-color .2s ease,transform .12s ease,box-shadow .2s ease}
+.picker-trigger::before{content:'';position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle at 100% 0,rgba(139,92,246,.28),transparent 58%);opacity:.75}
+.picker-trigger:hover{border-color:rgba(139,92,246,.55)}
+.picker-trigger:active{transform:scale(.98)}
+.picker-trigger.has-val{border-color:rgba(139,92,246,.75);box-shadow:0 0 0 1px rgba(139,92,246,.22),0 6px 18px rgba(0,0,0,.18)}
+.picker-trigger .pk-label{position:relative;font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+.picker-trigger .pk-value{position:relative;font-size:13.5px;font-weight:700;line-height:1.25;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sort-pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.sort-pill{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-size:12px;padding:7px 12px;border-radius:999px;
+  font-weight:600;transition:background .2s ease,border-color .2s ease,color .2s ease,transform .12s ease}
+.sort-pill:active{transform:scale(.96)}
+.sort-pill.active{background:linear-gradient(135deg,#8b5cf6,#6d28d9);border-color:transparent;color:#fff;box-shadow:0 4px 14px rgba(139,92,246,.3)}
+.picker-bg{z-index:110;align-items:flex-end;padding:0}
+.picker-sheet{width:100%;max-width:640px;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;
+  background:linear-gradient(160deg,#1b1640,#111327 65%);border:1px solid rgba(139,92,246,.45);border-radius:22px 22px 0 0;
+  box-shadow:0 -10px 40px rgba(0,0,0,.5);animation:pickerUp .32s cubic-bezier(.22,.85,.32,1) both}
+.picker-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 16px 8px}
+.picker-title{font-size:18px;font-weight:800;letter-spacing:-.2px}
+.picker-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+.picker-close{background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:10px;font-size:20px;line-height:1;flex:0 0 32px}
+.picker-search-wrap{padding:0 16px 8px}
+.picker-search-wrap input{width:100%;background-color:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.picker-chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px 8px}
+.picker-chip{background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--muted);font-size:11.5px;padding:5px 10px;border-radius:999px}
+.picker-chip.active{background:rgba(139,92,246,.22);border-color:var(--accent);color:#fff}
+.picker-list{flex:1;overflow-y:auto;padding:4px 12px 12px;display:flex;flex-direction:column;gap:6px;min-height:160px}
+.picker-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border-radius:14px;
+  border:1px solid transparent;background:rgba(255,255,255,.035);color:var(--text);transition:background .18s ease,border-color .18s ease,transform .12s ease}
+.picker-item:hover{background:rgba(139,92,246,.1);border-color:rgba(139,92,246,.35)}
+.picker-item:active{transform:scale(.99)}
+.picker-item.sel{border-color:var(--accent);background:rgba(139,92,246,.18);box-shadow:0 0 0 1px rgba(139,92,246,.25) inset}
+.picker-avatar{width:42px;height:42px;border-radius:12px;flex:0 0 42px;position:relative;display:flex;align-items:center;justify-content:center;
+  overflow:hidden;background:linear-gradient(135deg,#312e81,#7c3aed);font-size:15px;font-weight:800;color:#fff}
+.picker-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:rgba(0,0,0,.15)}
+.picker-item-main{flex:1;min-width:0}
+.picker-item-name{font-size:14px;font-weight:700;line-height:1.2;word-break:break-word}
+.picker-item-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px;font-size:11px;color:var(--muted)}
+.rar-badge{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;letter-spacing:.2px;white-space:nowrap}
+.rar-legendary{background:rgba(251,191,36,.18);color:#fbbf24;border:1px solid rgba(251,191,36,.45)}
+.rar-epic{background:rgba(168,85,247,.2);color:#d8b4fe;border:1px solid rgba(168,85,247,.45)}
+.rar-rare{background:rgba(96,165,250,.18);color:#93c5fd;border:1px solid rgba(96,165,250,.4)}
+.rar-common{background:rgba(148,163,184,.14);color:#cbd5e1;border:1px solid rgba(148,163,184,.3)}
+.picker-price{margin-left:auto;font-size:12.5px;font-weight:700;color:var(--accent2);white-space:nowrap;flex:0 0 auto}
+.picker-check{width:22px;height:22px;flex:0 0 22px;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);
+  display:flex;align-items:center;justify-content:center;font-size:12px;color:transparent;transition:background .18s ease,border-color .18s ease}
+.picker-item.sel .picker-check{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 0 12px rgba(139,92,246,.55)}
+.picker-empty{padding:28px 12px;text-align:center;color:var(--muted);font-size:13px;line-height:1.5}
+.picker-foot{padding:10px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:rgba(11,13,26,.65)}
+.picker-reset{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--text);padding:10px 12px;border-radius:12px;font-size:13px;font-weight:600}
+@keyframes pickerUp{from{transform:translateY(26px);opacity:.35}to{transform:none;opacity:1}}
+@keyframes pickerPop{from{transform:translateY(12px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+@media(min-width:640px){
+  .picker-bg{align-items:center;padding:24px}
+  .picker-sheet{border-radius:22px;max-height:78vh;animation:pickerPop .28s cubic-bezier(.22,.85,.32,1) both}
+}
+@media (prefers-reduced-motion:reduce){
+  .picker-sheet,.picker-item,.sort-pill,.picker-trigger{animation:none!important;transition:none!important}
 }
 @media(max-width:480px){
   .grid{grid-template-columns:repeat(2,1fr);gap:9px}
@@ -382,18 +445,23 @@ button:disabled{opacity:.55;cursor:default}
     </div>
     <div class="search-panel">
       <input id="sfQ" type="search" placeholder="Подарок, модель, #939 или ссылка t.me/nft" autocomplete="off">
+      <input type="hidden" id="sfGift" value="">
+      <input type="hidden" id="sfModel" value="">
+      <input type="hidden" id="sfBackdrop" value="">
+      <input type="hidden" id="sfSymbol" value="">
+      <input type="hidden" id="sfSort" value="price">
       <div class="search-grid">
-        <select id="sfGift"><option value="">Все подарки</option></select>
-        <input id="sfModel" placeholder="Модель">
-        <input id="sfBackdrop" placeholder="Фон">
-        <input id="sfSymbol" placeholder="Узор">
+        <button type="button" class="picker-trigger" data-picker="gift"><span class="pk-label">Подарок</span><span class="pk-value" id="pkGiftVal">Все подарки</span></button>
+        <button type="button" class="picker-trigger" data-picker="model"><span class="pk-label">Модель</span><span class="pk-value" id="pkModelVal">Любая модель</span></button>
+        <button type="button" class="picker-trigger" data-picker="backdrop"><span class="pk-label">Фон</span><span class="pk-value" id="pkBackdropVal">Любой фон</span></button>
+        <button type="button" class="picker-trigger" data-picker="symbol"><span class="pk-label">Узор</span><span class="pk-value" id="pkSymbolVal">Любой узор</span></button>
         <input id="sfSerial" placeholder="Номер (#939)" inputmode="numeric" autocomplete="off">
-        <select id="sfSort">
-          <option value="price">Дешевле</option>
-          <option value="rarity">Редкие</option>
-          <option value="recent">Новые</option>
-          <option value="serial">По номеру</option>
-        </select>
+      </div>
+      <div class="sort-pills" id="sortPills">
+        <button type="button" class="sort-pill active" data-sort="price">Дешевле</button>
+        <button type="button" class="sort-pill" data-sort="rarity">Редкие</button>
+        <button type="button" class="sort-pill" data-sort="recent">Новые</button>
+        <button type="button" class="sort-pill" data-sort="serial">По номеру</button>
       </div>
       <div class="search-actions">
         <button class="btn-primary" id="searchGo">Найти</button>
@@ -436,6 +504,19 @@ button:disabled{opacity:.55;cursor:default}
 <div class="modal-bg" id="lotModal"><div class="modal" id="lotModalBox"></div></div>
 <!-- модалка заказа -->
 <div class="modal-bg" id="orderModal"><div class="modal" id="orderModalBox"></div></div>
+<!-- пикер крафтового поиска -->
+<div class="modal-bg picker-bg" id="pickerModal">
+  <div class="picker-sheet">
+    <div class="picker-head">
+      <div><div class="picker-title" id="pickerTitle">Выбор</div><div class="picker-sub" id="pickerSub"></div></div>
+      <button class="picker-close" id="pickerClose">×</button>
+    </div>
+    <div class="picker-search-wrap"><input id="pickerSearch" type="search" placeholder="Поиск по названию…" autocomplete="off"></div>
+    <div class="picker-chips" id="pickerChips" style="display:none"></div>
+    <div class="picker-list" id="pickerList"></div>
+    <div class="picker-foot"><button class="picker-reset" id="pickerReset">Сбросить выбор</button></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -901,18 +982,58 @@ function renderCart(){
 }
 
 /* ================= КРАФТОВЫЙ ПОИСК ================= */
+let searchOptionsCache = {};
+let pickerKind = null, pickerAllItems = [], pickerFilter = 'all', pickerSelected = '';
+
+function rarityInfo(pct){
+  if (pct === null || pct === undefined || pct === '') return { cls: 'rar-common', label: 'Обычная' };
+  const p = Number(pct);
+  if (p <= 1) return { cls: 'rar-legendary', label: 'Легендарная' };
+  if (p <= 5) return { cls: 'rar-epic', label: 'Эпическая' };
+  if (p <= 15) return { cls: 'rar-rare', label: 'Редкая' };
+  return { cls: 'rar-common', label: 'Обычная' };
+}
+function pickerHue(name){
+  let h = 0; const s = String(name || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+  return h;
+}
+function updatePickerTriggers(){
+  const cfg = [
+    ['gift', 'sfGift', 'pkGiftVal', 'Все подарки'],
+    ['model', 'sfModel', 'pkModelVal', 'Любая модель'],
+    ['backdrop', 'sfBackdrop', 'pkBackdropVal', 'Любой фон'],
+    ['symbol', 'sfSymbol', 'pkSymbolVal', 'Любой узор']
+  ];
+  cfg.forEach(([kind, inputId, valId, placeholder]) => {
+    const inp = $(inputId), valEl = $(valId);
+    const btn = document.querySelector('.picker-trigger[data-picker="' + kind + '"]');
+    const val = inp ? inp.value : '';
+    let text = val || placeholder;
+    if (kind === 'gift' && val){
+      const g = catalog.find(c => c.slug === val);
+      if (g) text = g.name;
+    }
+    if (valEl) valEl.textContent = text;
+    if (btn) btn.classList.toggle('has-val', !!val);
+  });
+}
+function updateSortPills(){
+  const val = $('sfSort') ? $('sfSort').value : 'price';
+  document.querySelectorAll('#sortPills .sort-pill').forEach(b => b.classList.toggle('active', b.dataset.sort === val));
+}
 function fillSearchGifts(){
-  const sel = $('sfGift');
-  if (!sel) return;
-  const cur = sel.value;
-  sel.innerHTML = '<option value="">Все подарки</option>' + catalog.map(c => '<option value="' + esc(c.slug) + '">' + esc(c.name) + '</option>').join('');
-  if (cur && catalog.some(c => c.slug === cur)) sel.value = cur;
+  const el = $('sfGift');
+  if (!el) return;
+  if (el.value && !catalog.some(c => c.slug === el.value)) el.value = '';
+  updatePickerTriggers();
 }
 function openSearch(){
   fillSearchGifts();
   showView('search');
   if (!searchState.items.length && !$('sfQ').value.trim() && !$('sfSerial').value.trim() && !$('sfGift').value && catalog.length){
     $('sfGift').value = catalog[0].slug;
+    updatePickerTriggers();
   }
   if (!searchState.items.length && ($('sfGift').value || $('sfQ').value.trim() || $('sfSerial').value.trim())){
     runSearch(true);
@@ -964,7 +1085,10 @@ async function runSearch(reset){
     if (reset) searchState.items = d.items || [];
     else searchState.items = searchState.items.concat(d.items || []);
     searchState.nextCursor = d.next_cursor || null;
-    if (reset && d.gift && $('sfGift').value !== d.gift && catalog.some(c => c.slug === d.gift)) $('sfGift').value = d.gift;
+    if (reset && d.gift && $('sfGift').value !== d.gift && catalog.some(c => c.slug === d.gift)){
+      $('sfGift').value = d.gift;
+      updatePickerTriggers();
+    }
     const emptyQuery = !q && !gift && !model && !backdrop && !symbol && !serial;
     const giftName = d.gift ? ((catalog.find(c => c.slug === d.gift) || {}).name || d.gift) : '';
     $('searchStats').textContent = emptyQuery
@@ -988,11 +1112,166 @@ function resetSearch(){
   $('sfGift').value = '';
   $('sfSort').value = 'price';
   searchState = { items: [], nextCursor: null };
+  searchOptionsCache = {};
   $('searchGrid').innerHTML = '';
   $('searchStats').textContent = '';
   $('searchMore').style.display = 'none';
   $('searchEmpty').style.display = 'block';
   $('searchEmpty').textContent = 'Выберите подарок или укажите номер лота';
+  updatePickerTriggers();
+  updateSortPills();
+}
+
+async function loadCollectionOptions(slug){
+  if (searchOptionsCache[slug]) return searchOptionsCache[slug];
+  const pendingKey = '__pending_' + slug;
+  if (searchOptionsCache[pendingKey]) return searchOptionsCache[pendingKey];
+  const p = fetch('/api/collection-options/' + encodeURIComponent(slug), {cache:'no-store'})
+    .then(r => r.json())
+    .then(d => {
+      if (!d.ok) throw new Error(d.error || 'Ошибка загрузки опций');
+      searchOptionsCache[slug] = d;
+      return d;
+    })
+    .finally(() => { delete searchOptionsCache[pendingKey]; });
+  searchOptionsCache[pendingKey] = p;
+  return p;
+}
+function pickerItemsFor(kind){
+  if (kind === 'gift'){
+    return { items: catalog.map(c => ({
+      value: c.slug, label: c.name, image: c.image || '',
+      meta: c.floor_ton ? 'floor ' + fmtNum(c.floor_ton, 2) + ' TON' : '',
+      price: c.fees ? fmtNum(c.fees.total_rub) + ' ₽' : ''
+    })) };
+  }
+  const slug = $('sfGift').value;
+  const data = slug ? searchOptionsCache[slug] : null;
+  if (!data) return { items: [] };
+  if (kind === 'model'){
+    return { items: (data.models || []).map(m => {
+      const rc = rarityInfo(m.rarity_pct);
+      return { value: m.name, label: m.name, image: m.still_url || '',
+        rarityClass: rc.cls, rarityLabel: rc.label, rarityPct: m.rarity_pct,
+        meta: '',
+        price: m.floor_ton ? fmtNum(m.floor_ton, 2) + ' TON' : (m.last_sale_ton ? 'посл. ' + fmtNum(m.last_sale_ton, 2) + ' TON' : '') };
+    }) };
+  }
+  if (kind === 'backdrop'){
+    return { items: (data.backdrops || []).map(b => {
+      const rc = rarityInfo(b.rarity_pct);
+      return { value: b.name, label: b.name, image: '',
+        rarityClass: rc.cls, rarityLabel: rc.label, rarityPct: b.rarity_pct,
+        meta: b.items ? b.items + ' шт' : '',
+        price: b.floor_ton ? fmtNum(b.floor_ton, 2) + ' TON' : '' };
+    }) };
+  }
+  if (kind === 'symbol'){
+    return { items: (data.symbols || []).map(s => ({
+      value: s.name, label: s.name, image: '',
+      price: s.floor_ton ? fmtNum(s.floor_ton, 2) + ' TON' : ''
+    })) };
+  }
+  return { items: [] };
+}
+function renderPickerChips(kind, items){
+  const box = $('pickerChips');
+  const hasRarity = items.some(x => x.rarityClass);
+  if (!hasRarity || kind === 'symbol' || kind === 'gift'){
+    box.style.display = 'none'; box.innerHTML = ''; return;
+  }
+  box.style.display = 'flex';
+  const chips = [['all', 'Все'], ['legendary', '🔥 Легендарные'], ['epic', '💜 Эпические'], ['rare', '💙 Редкие'], ['common', '⚪ Обычные']];
+  box.innerHTML = chips.map(([v, l]) => '<button type="button" class="picker-chip ' + (pickerFilter === v ? 'active' : '') + '" data-rarity="' + v + '">' + l + '</button>').join('');
+  box.querySelectorAll('.picker-chip').forEach(b => b.onclick = () => {
+    pickerFilter = b.dataset.rarity;
+    renderPickerChips(kind, items);
+    renderPickerList();
+  });
+}
+function pickerRarityGroup(item){
+  if (item.rarityClass === 'rar-legendary') return 'legendary';
+  if (item.rarityClass === 'rar-epic') return 'epic';
+  if (item.rarityClass === 'rar-rare') return 'rare';
+  if (item.rarityClass === 'rar-common') return 'common';
+  return 'all';
+}
+function renderPickerList(){
+  const q = ($('pickerSearch').value || '').trim().toLowerCase();
+  const items = pickerAllItems.filter(x => {
+    if (q && !String(x.label).toLowerCase().includes(q) && !String(x.value).toLowerCase().includes(q)) return false;
+    if (pickerFilter !== 'all' && pickerRarityGroup(x) !== pickerFilter) return false;
+    return true;
+  });
+  $('pickerSub').textContent = 'Найдено: ' + items.length + ' из ' + pickerAllItems.length;
+  if (!items.length){
+    $('pickerList').innerHTML = '<div class="picker-empty">Ничего не найдено — попробуйте другой запрос</div>';
+    return;
+  }
+  $('pickerList').innerHTML = items.map(it => {
+    const hue = pickerHue(it.label);
+    const avatar = it.image
+      ? '<div class="picker-avatar"><span>' + esc(initials(it.label)) + '</span>' + imgTag(it.image, it.label) + '</div>'
+      : '<div class="picker-avatar" style="background:linear-gradient(135deg,hsl(' + hue + ',65%,32%),hsl(' + ((hue + 55) % 360) + ',70%,48%))">' + esc(initials(it.label)) + '</div>';
+    const meta = [];
+    if (it.rarityLabel) meta.push('<span class="rar-badge ' + it.rarityClass + '">' + esc(it.rarityLabel) + (it.rarityPct != null ? ' · ' + esc(it.rarityPct) + '%' : '') + '</span>');
+    if (it.meta) meta.push('<span>' + esc(it.meta) + '</span>');
+    return '<button type="button" class="picker-item ' + (it.value === pickerSelected ? 'sel' : '') + '" data-val="' + esc(it.value) + '">' +
+      avatar +
+      '<div class="picker-item-main"><div class="picker-item-name">' + esc(it.label) + '</div><div class="picker-item-meta">' + meta.join('') + '</div></div>' +
+      (it.price ? '<div class="picker-price">' + esc(it.price) + '</div>' : '') +
+      '<span class="picker-check">✓</span></button>';
+  }).join('');
+  $('pickerList').querySelectorAll('.picker-item').forEach(el => {
+    el.onclick = () => choosePickerValue(pickerKind, el.dataset.val);
+  });
+}
+async function openPicker(kind){
+  pickerKind = kind;
+  const titles = { gift: 'Подарок', model: 'Модель', backdrop: 'Фон', symbol: 'Узор' };
+  $('pickerTitle').textContent = 'Выбор: ' + titles[kind];
+  $('pickerSearch').value = '';
+  pickerFilter = 'all';
+  $('pickerChips').style.display = 'none';
+  $('pickerChips').innerHTML = '';
+  $('pickerList').innerHTML = '<div class="picker-empty">Загружаю варианты…</div>';
+  $('pickerModal').classList.add('show');
+  document.body.style.overflow = 'hidden';
+  if (kind !== 'gift'){
+    const slug = $('sfGift').value;
+    if (!slug){
+      $('pickerSub').textContent = '';
+      $('pickerList').innerHTML = '<div class="picker-empty">Сначала выберите подарок в пункте «Подарок» — после этого появятся модели, фоны и узоры.</div>';
+      return;
+    }
+    $('pickerSub').textContent = 'Загружаю данные коллекции…';
+    try { await loadCollectionOptions(slug); }
+    catch(e){
+      if (pickerKind === kind) $('pickerList').innerHTML = '<div class="picker-empty">Не удалось загрузить: ' + esc(e.message) + '</div>';
+      return;
+    }
+  }
+  if (pickerKind !== kind) return;
+  pickerAllItems = pickerItemsFor(kind).items || [];
+  const map = { gift: 'sfGift', model: 'sfModel', backdrop: 'sfBackdrop', symbol: 'sfSymbol' };
+  pickerSelected = $(map[kind]).value || '';
+  renderPickerChips(kind, pickerAllItems);
+  renderPickerList();
+}
+function closePicker(){
+  $('pickerModal').classList.remove('show');
+  document.body.style.overflow = '';
+}
+function choosePickerValue(kind, val){
+  const map = { gift: 'sfGift', model: 'sfModel', backdrop: 'sfBackdrop', symbol: 'sfSymbol' };
+  $(map[kind]).value = val || '';
+  if (kind === 'gift'){
+    $('sfModel').value = ''; $('sfBackdrop').value = ''; $('sfSymbol').value = '';
+    pickerFilter = 'all';
+  }
+  updatePickerTriggers();
+  closePicker();
+  runSearch(true);
 }
 
 /* ================= МОДАЛКИ ================= */
@@ -1276,8 +1555,19 @@ $('searchGo').onclick = () => runSearch(true);
 $('searchReset').onclick = resetSearch;
 $('searchMore').onclick = () => runSearch(false);
 $('sfQ').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(true); });
-['sfGift','sfSort'].forEach(id => $(id).addEventListener('change', () => runSearch(true)));
-['sfModel','sfBackdrop','sfSymbol','sfSerial'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(true); }));
+$('sfSerial').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(true); });
+document.querySelectorAll('.picker-trigger').forEach(b => b.onclick = () => openPicker(b.dataset.picker));
+document.querySelectorAll('#sortPills .sort-pill').forEach(b => b.onclick = () => {
+  $('sfSort').value = b.dataset.sort;
+  updateSortPills();
+  runSearch(true);
+});
+$('pickerClose').onclick = closePicker;
+$('pickerModal').onclick = e => { if (e.target === $('pickerModal')) closePicker(); };
+$('pickerSearch').oninput = () => renderPickerList();
+$('pickerReset').onclick = () => { if (pickerKind) choosePickerValue(pickerKind, ''); };
+updateSortPills();
+updatePickerTriggers();
 updateCartBadge();
 $('lotSort').onchange = () => { lotsState.sort = $('lotSort').value; lotsState.lookup = null; loadLots(true); };
 $('serialQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') serialSearch(); });

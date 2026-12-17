@@ -609,6 +609,75 @@ def api_search():
                     "rates": rates(), "updated_text": _msk_now().strftime("%H:%M:%S")})
 
 
+@app.get("/api/collection-options/<slug>")
+def api_collection_options(slug):
+    slug = re.sub(r"[^a-z0-9\-]", "", slug.lower())[:80]
+    if not slug:
+        return jsonify({"ok": False, "error": "bad slug"}), 400
+    try:
+        info = cached("coll:" + slug, 4, lambda: api_get(f"/v1/collections/{slug}"))
+        floors = cached("floors:" + slug, 10, lambda: api_get(f"/v1/collections/{slug}/floors"))
+        try:
+            bds = cached("backdrops:" + slug, 15, lambda: api_get(f"/v1/collections/{slug}/backdrops"))
+        except Exception:
+            bds = {}
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 502
+    floor_models = {str(m.get("name")): m for m in (floors.get("models") or []) if m.get("name")}
+    models = []
+    for m in info.get("models") or []:
+        name = m.get("name")
+        if not name:
+            continue
+        flm = floor_models.get(name) or {}
+        floor = _f(flm.get("price"))
+        rpm = m.get("rarity_per_mille")
+        models.append({
+            "name": name,
+            "slug": m.get("slug") or "",
+            "rarity_pct": round(rpm / 10.0, 1) if rpm is not None else None,
+            "floor_ton": round(floor, 2),
+            "last_sale_ton": round(_f(m.get("last_sale_price")), 2),
+            "still_url": m.get("still_url") or "",
+        })
+    models.sort(key=lambda x: (x["floor_ton"] or 999999, x["name"] or ""))
+    backdrops = []
+    for b in bds.get("backdrops") or []:
+        if not b.get("name"):
+            continue
+        fl = b.get("floor") or {}
+        rp = b.get("rarity_percent")
+        backdrops.append({
+            "name": b.get("name"),
+            "slug": b.get("slug") or "",
+            "rarity_pct": _f(rp) if rp not in (None, "") else None,
+            "items": int(_f(b.get("items"))),
+            "floor_ton": round(_f(fl.get("price")), 2),
+        })
+    backdrops.sort(key=lambda x: (x["floor_ton"] or 999999, x["name"] or ""))
+    symbols = []
+    for s in floors.get("symbols") or []:
+        if not s.get("name"):
+            continue
+        symbols.append({"name": s.get("name"), "floor_ton": round(_f(s.get("price")), 2)})
+    symbols.sort(key=lambda x: (x["floor_ton"] or 999999, x["name"] or ""))
+    gift = {"slug": slug, "name": info.get("name") or slug, "image": info.get("still_url") or ""}
+    try:
+        for c in cached("collections", 4, fetch_all_collections):
+            if c.get("slug") == slug:
+                g = decorate_collection(c)
+                gift = {"slug": g.get("slug") or slug, "name": g.get("name") or gift["name"],
+                        "image": g.get("image") or gift["image"], "floor_ton": g.get("floor_ton") or 0}
+                break
+    except Exception:
+        pass
+    return jsonify({
+        "ok": True, "slug": slug, "gift": gift, "models": models,
+        "backdrops": backdrops, "symbols": symbols,
+        "rates": rates(), "updated_text": _msk_now().strftime("%H:%M:%S"),
+    })
+
+
 def get_db():
     return _DB()
 
