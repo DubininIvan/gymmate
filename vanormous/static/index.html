@@ -245,12 +245,14 @@ button:disabled{opacity:.55;cursor:default}
 .cart-actions{display:flex;gap:8px;flex-wrap:wrap}
 .cart-actions .btn-primary{flex:1;min-width:180px}
 
-/* ---- подарки: статичный фон, анимируются только активные Lottie ---- */
+/* ---- подарки: статичный фон, анимируются только активные объекты ---- */
 .card .thumb,.lot-img,.lot-hero,.cart-item-img{perspective:700px}
 .card .thumb img,.lot-img img,.lot-hero img,.cart-item-img img{
   transform-origin:50% 58%;backface-visibility:hidden;
 }
 .lot-hero img{filter:drop-shadow(0 12px 24px rgba(0,0,0,.35))}
+.lot-hero img.lot-hero-bg{inset:-8%;width:116%;height:116%;object-fit:cover;filter:blur(18px) saturate(1.18);opacity:.55;z-index:0;transform:none}
+.lot-hero img.lot-hero-main{z-index:1}
 .card .thumb::after,.lot-img::after{display:none}
 .gift-lottie{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;
   overflow:hidden;pointer-events:none;opacity:0;transition:opacity .25s ease}
@@ -260,10 +262,20 @@ button:disabled{opacity:.55;cursor:default}
 .lot-hero .gift-lottie{padding:8px}
 .picker-avatar img{z-index:1}
 .picker-avatar .gift-lottie{inset:2px;z-index:3;padding:0}
-.has-lottie > img{opacity:0!important}
+.has-lottie > img:not(.lot-hero-bg){opacity:0!important;animation:none!important}
+@keyframes lotGiftFloat{
+  0%,100%{transform:translateY(0) rotateY(-10deg) rotateZ(-.8deg) scale(1.015)}
+  25%{transform:translateY(-4px) rotateY(0deg) rotateZ(0deg) scale(1.035)}
+  50%{transform:translateY(-6px) rotateY(10deg) rotateZ(.8deg) scale(1.02)}
+  75%{transform:translateY(-4px) rotateY(0deg) rotateZ(0deg) scale(1.035)}
+}
+.lot-img img.lot-anim{animation:lotGiftFloat 5.4s ease-in-out infinite;will-change:transform}
+.lot-hero img.lot-hero-main.lot-anim{animation:lotGiftFloat 6.8s ease-in-out infinite;will-change:transform}
+.lot-img img.lot-anim.anim-paused,.lot-hero img.lot-hero-main.lot-anim.anim-paused{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){
   .view.active{animation:none!important}
   .gift-lottie{display:none!important}
+  .lot-img img.lot-anim,.lot-hero img.lot-hero-main.lot-anim{animation:none!important}
   .nav-btn{transition:none!important}
 }
 
@@ -570,6 +582,10 @@ const lottieTargets = new Set();
 const lottieActive = new Set();
 let lottieCheckTimer = null;
 let activePickerLottie = null;
+const LOT_ANIM_MAX = LOTTIE_MAX_ACTIVE;
+const lotAnimTargets = new Set();
+const lotAnimActive = new Set();
+let lotAnimCheckTimer = null;
 
 function lottieForSlug(slug){
   if (!slug) return '';
@@ -727,22 +743,106 @@ function previewPickerLottie(el){
   activePickerLottie = el;
   previewLottie(el);
 }
-function handleLottieVisibility(){
-  if (LOTTIE_REDUCED || !window.lottie) return;
+function isLotAnimVisible(img){
+  if (!img || !img.isConnected) return false;
+  const r = img.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom >= -100 && r.top <= innerHeight + 100;
+}
+function enableLotAnim(img){
+  if (!img || !img.isConnected) return;
+  img.classList.add('lot-anim');
+  if (document.hidden) img.classList.add('anim-paused');
+  else img.classList.remove('anim-paused');
+  lotAnimActive.add(img);
+}
+function disableLotAnim(img){
+  if (!img) return;
+  img.classList.remove('lot-anim', 'anim-paused');
+  lotAnimActive.delete(img);
+}
+function evictLotAnim(img){
+  while (lotAnimActive.size >= LOT_ANIM_MAX){
+    const victim = lotAnimActive.values().next().value;
+    if (!victim || victim === img) break;
+    disableLotAnim(victim);
+  }
+}
+function previewLotAnim(img){
+  if (!img || LOTTIE_REDUCED) return;
+  if (img.classList.contains('lot-anim')) return;
+  evictLotAnim(img);
+  enableLotAnim(img);
+}
+function checkLotAnimVisibility(){
+  if (LOTTIE_REDUCED) return;
+  const visible = [];
+  lotAnimTargets.forEach(img => {
+    if (!img.isConnected){
+      lotAnimTargets.delete(img);
+      disableLotAnim(img);
+      return;
+    }
+    if (isLotAnimVisible(img)) visible.push(img);
+  });
+  const visSet = new Set(visible);
+  Array.from(lotAnimActive).forEach(img => {
+    if (!visSet.has(img)) disableLotAnim(img);
+  });
+  for (const img of visible){
+    if (lotAnimActive.size >= LOT_ANIM_MAX) break;
+    if (!img.classList.contains('lot-anim')) enableLotAnim(img);
+  }
+}
+function scheduleLotAnimCheck(delay){
+  if (LOTTIE_REDUCED) return;
+  clearTimeout(lotAnimCheckTimer);
+  lotAnimCheckTimer = setTimeout(checkLotAnimVisibility, delay == null ? 80 : delay);
+}
+function initLotAnimations(root){
+  if (!root || LOTTIE_REDUCED) return;
+  root.querySelectorAll('.lot-img img').forEach(img => {
+    lotAnimTargets.add(img);
+    const host = img.closest('.lot') || img.parentElement;
+    if (host && !host.dataset.lotAnimBound){
+      host.dataset.lotAnimBound = '1';
+      host.addEventListener('pointerenter', () => previewLotAnim(img));
+      host.addEventListener('focusin', () => previewLotAnim(img));
+      host.addEventListener('pointerdown', () => previewLotAnim(img));
+    }
+  });
+  scheduleLotAnimCheck(0);
+}
+function cleanupLotAnimations(root){
+  if (!root) return;
+  root.querySelectorAll('.lot-img img').forEach(img => {
+    lotAnimTargets.delete(img);
+    disableLotAnim(img);
+  });
+}
+function stopModalLotAnim(){
+  const box = $('lotModalBox');
+  if (box) box.querySelectorAll('.lot-hero-main.lot-anim').forEach(img => img.classList.remove('lot-anim', 'anim-paused'));
+}
+function handleVisualVisibility(){
+  if (LOTTIE_REDUCED) return;
   if (document.hidden){
     clearTimeout(lottieCheckTimer);
+    clearTimeout(lotAnimCheckTimer);
     lottieActive.forEach(el => { if (el._lottieAnim) el._lottieAnim.pause(); });
+    lotAnimActive.forEach(img => img.classList.add('anim-paused'));
   } else {
     lottieActive.forEach(el => { if (el._lottieAnim) el._lottieAnim.play(); });
+    lotAnimActive.forEach(img => img.classList.remove('anim-paused'));
     scheduleLottieCheck(40);
+    scheduleLotAnimCheck(40);
   }
 }
 if (!window.__lottieScrollBound){
   window.__lottieScrollBound = true;
-  window.addEventListener('scroll', () => scheduleLottieCheck(90), {passive: true});
-  window.addEventListener('resize', () => scheduleLottieCheck(120));
-  document.addEventListener('scroll', () => scheduleLottieCheck(90), {passive: true, capture: true});
-  document.addEventListener('visibilitychange', handleLottieVisibility);
+  window.addEventListener('scroll', () => { scheduleLottieCheck(90); scheduleLotAnimCheck(90); }, {passive: true});
+  window.addEventListener('resize', () => { scheduleLottieCheck(120); scheduleLotAnimCheck(120); });
+  document.addEventListener('scroll', () => { scheduleLottieCheck(90); scheduleLotAnimCheck(90); }, {passive: true, capture: true});
+  document.addEventListener('visibilitychange', handleVisualVisibility);
 }
 
 /* ================= КАТАЛОГ ================= */
@@ -861,6 +961,7 @@ function showView(v){
   $('footNote').style.display = '';
   window.scrollTo(0, 0);
   scheduleLottieCheck(80);
+  scheduleLotAnimCheck(80);
 }
 
 async function openCollection(slug){
@@ -870,6 +971,7 @@ async function openCollection(slug){
   $('lotSort').value = 'listing';
   cleanupLottie($('collHead'));
   cleanupLottie($('lotsGrid'));
+  cleanupLotAnimations($('lotsGrid'));
   $('collHead').innerHTML = '<div class="empty" style="padding:14px;width:100%">Загружаю коллекцию…</div>';
   $('modelsBar').innerHTML = '';
   $('lotsGrid').innerHTML = '';
@@ -983,6 +1085,7 @@ function renderLots(){
   const grid = $('lotsGrid');
   const items = lotsState.items || [];
   cleanupLottie(grid);
+  cleanupLotAnimations(grid);
   if (!items.length){
     grid.innerHTML = '';
     $('lotsEmpty').style.display = 'block';
@@ -995,6 +1098,7 @@ function renderLots(){
   $('lotsEmpty').style.display = 'none';
   grid.innerHTML = items.map(lotCard).join('');
   bindLotCards(grid, () => lotsState.items);
+  initLotAnimations(grid);
   $('moreBtn').style.display = lotsState.nextCursor && !lotsState.lookup ? 'block' : 'none';
 }
 
@@ -1259,6 +1363,7 @@ function renderSearchResults(){
   const grid = $('searchGrid'), empty = $('searchEmpty');
   const items = searchState.items || [];
   cleanupLottie(grid);
+  cleanupLotAnimations(grid);
   if (!items.length){
     grid.innerHTML = '';
     empty.style.display = 'block';
@@ -1269,6 +1374,7 @@ function renderSearchResults(){
   empty.style.display = 'none';
   grid.innerHTML = items.map(lotCard).join('');
   bindLotCards(grid, () => searchState.items);
+  initLotAnimations(grid);
   $('searchMore').style.display = searchState.nextCursor ? 'block' : 'none';
 }
 async function runSearch(reset){
@@ -1530,9 +1636,12 @@ function startPayTimer(deadlineTs){
 function closeModals(){
   stopPayTimer();
   cleanupLottie($('lotModalBox'));
+  stopModalLotAnim();
   $('lotModal').classList.remove('show');
   $('orderModal').classList.remove('show');
   document.body.style.overflow = '';
+  scheduleLottieCheck(80);
+  scheduleLotAnimCheck(80);
 }
 
 function spacedSerial(n){
@@ -1545,10 +1654,16 @@ function openLot(it){
   const modal = $('lotModal');
   const box = $('lotModalBox');
   cleanupLottie(box);
+  const lottieUrl = it.lottie || lottieForSlug(it.slug);
+  const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '"></div>' : '';
+  const bgUrl = it.thumb || it.art || it.image || '';
+  const mainUrl = it.art || it.image || it.thumb || '';
+  const bgHtml = bgUrl ? '<img class="lot-hero-bg" src="' + esc(bgUrl) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '';
+  const mainHtml = mainUrl ? '<img class="lot-hero-main lot-anim" src="' + esc(mainUrl) + '" alt="' + esc(it.title || '') + '" decoding="async" onerror="this.remove()">' : '';
   box.innerHTML =
     '<button class="close" id="closeLot">×</button>' +
     '<div class="lot-hero" style="' + esc(tgVars(it.colors)) + '">' +
-      imgTag(it.art || it.image || it.thumb, it.title, 480) +
+      bgHtml + mainHtml + lottieHtml +
       '<div class="lot-hero-text">' +
         '<div class="lot-hero-title">' + esc(it.gift_name) + ' <span>#' + esc(spacedSerial(it.serial)) + '</span></div>' +
         '<div class="lot-hero-sub">' + esc(md.name || '') + '</div>' +
@@ -1566,6 +1681,11 @@ function openLot(it){
       '<button class="btn-ghost" id="lotCart" style="flex:1">В корзину</button></div>';
   modal.classList.add('show');
   document.body.style.overflow = 'hidden';
+  if (lottieUrl){
+    initGiftAnimations(box);
+    const layer = box.querySelector('.gift-lottie');
+    if (layer) previewLottie(layer);
+  }
   $('closeLot').onclick = closeModals;
   modal.onclick = (e) => { if (e.target === modal) closeModals(); };
   $('lotBuy').onclick = () => openOrder(it);
@@ -1636,6 +1756,7 @@ function openOrder(it){
 }
 function openCheckout(items, isCart){
   cleanupLottie($('lotModalBox'));
+  stopModalLotAnim();
   $('lotModal').classList.remove('show');
   const modal = $('orderModal');
   const box = $('orderModalBox');
