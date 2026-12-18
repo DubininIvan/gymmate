@@ -1829,8 +1829,8 @@ function openCheckout(items, isCart){
     summary +
     '<div class="field"><label>Контакт для связи (Telegram @username или телефон)</label>' +
       '<input id="oContact" placeholder="@username" autocomplete="off"></div>' +
-    '<div class="field"><label>E-mail (обязательно)</label>' +
-      '<input id="oEmail" type="email" placeholder="name@example.com" autocomplete="email" required></div>' +
+    '<div class="field"><label>E-mail (необязательно)</label>' +
+      '<input id="oEmail" type="email" placeholder="name@example.com" autocomplete="email"></div>' +
     '<div class="field"><label>Способ оплаты</label><select id="oMethod">' +
       '<option value="СБП">СБП — перевод по номеру</option>' +
       '<option value="TON">TON — кошелёк</option></select></div>' +
@@ -1856,8 +1856,7 @@ function openCheckout(items, isCart){
     const contact = $('oContact').value.trim();
     if (contact.length < 2){ toast('Укажите Telegram или телефон'); return; }
     const email = ($('oEmail').value || '').trim();
-    if (!email){ toast('Укажите e-mail'); return; }
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast('Укажите корректный e-mail'); return; }
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast('Укажите корректный e-mail'); return; }
     $('oSubmit').disabled = true;
     const payloadItems = items.map(x => ({
       slug: x.slug,

@@ -1539,7 +1539,7 @@ def api_order():
     if len(contact) < 2:
         return jsonify({"ok": False, "error": "Укажите контакт для связи"}), 400
     email = (data.get("email") or "").strip()[:254]
-    if not _valid_email(email):
+    if email and not _valid_email(email):
         return jsonify({"ok": False, "error": "Укажите корректный e-mail"}), 400
     raw_items = data.get("items")
     items = []
@@ -1760,8 +1760,8 @@ def api_bot_order():
     tg_uid = str(data.get("tg_user_id") or "").strip()
     if not email and re.match(r"^\d{5,20}$", tg_uid):
         email = tg_uid + "@telegram.org"
-    if not _valid_email(email):
-        return jsonify({"ok": False, "error": "Не указан корректный e-mail"}), 400
+    if email and not _valid_email(email):
+        return jsonify({"ok": False, "error": "Укажите корректный e-mail"}), 400
     try:
         price_rub = float(data.get("price_rub") or 0)
     except (TypeError, ValueError):
