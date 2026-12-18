@@ -491,7 +491,7 @@ button:disabled{opacity:.55;cursor:default}
     <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a>
   </div>
   <div class="foot-links">
-    <a href="/terms">Пользовательское соглашение</a> · <a href="/privacy">Политика конфиденциальности</a>
+    <a href="/tariffs">Цены и тарифы</a> · <a href="/terms">Пользовательское соглашение</a> · <a href="/privacy">Политика конфиденциальности</a>
   </div>
   <div>Цены обновляются автоматически каждые 5 секунд.</div>
 </div>
@@ -1825,10 +1825,12 @@ function openCheckout(items, isCart){
   box.innerHTML =
     '<button class="close" id="closeOrder">×</button>' +
     '<h2>Оформление заказа</h2>' +
-    '<div class="m-sub">Заполните контакт и выберите способ оплаты</div>' +
+    '<div class="m-sub">Заполните контакт, e-mail и выберите способ оплаты</div>' +
     summary +
     '<div class="field"><label>Контакт для связи (Telegram @username или телефон)</label>' +
       '<input id="oContact" placeholder="@username" autocomplete="off"></div>' +
+    '<div class="field"><label>E-mail (обязательно)</label>' +
+      '<input id="oEmail" type="email" placeholder="name@example.com" autocomplete="email" required></div>' +
     '<div class="field"><label>Способ оплаты</label><select id="oMethod">' +
       '<option value="СБП">СБП — перевод по номеру</option>' +
       '<option value="TON">TON — кошелёк</option></select></div>' +
@@ -1853,6 +1855,9 @@ function openCheckout(items, isCart){
   $('oSubmit').onclick = async () => {
     const contact = $('oContact').value.trim();
     if (contact.length < 2){ toast('Укажите Telegram или телефон'); return; }
+    const email = ($('oEmail').value || '').trim();
+    if (!email){ toast('Укажите e-mail'); return; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast('Укажите корректный e-mail'); return; }
     $('oSubmit').disabled = true;
     const payloadItems = items.map(x => ({
       slug: x.slug,
@@ -1867,7 +1872,7 @@ function openCheckout(items, isCart){
       price_rub: x.price_rub || 0
     }));
     const body = {
-      contact: contact, method: $('oMethod').value, currency: $('oCurrency').value,
+      contact: contact, email: email, method: $('oMethod').value, currency: $('oCurrency').value,
       comment: $('oComment').value, items: payloadItems
     };
     if (items.length === 1 && payloadItems[0]){

@@ -456,6 +456,11 @@ def privacy_page():
     return send_from_directory(STATIC_DIR, "privacy.html")
 
 
+@app.get("/tariffs")
+def tariffs_page():
+    return send_from_directory(STATIC_DIR, "tariffs.html")
+
+
 @app.before_request
 def _force_https():
     if (request.headers.get("X-Forwarded-Proto") or "").lower() == "http":
@@ -860,6 +865,7 @@ def init_db():
             price_rub REAL,
             currency TEXT,
             contact TEXT,
+            email TEXT,
             method TEXT,
             comment TEXT,
             status TEXT
@@ -874,7 +880,7 @@ def init_db():
         ("serial", "TEXT"), ("backdrop", "TEXT"), ("platform", "TEXT"), ("base_ton", "REAL"), ("worker_id", "INTEGER"),
         ("base_rub", "REAL"), ("profit_rub", "REAL"), ("worker_fee_rub", "REAL"),
         ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
-        ("updated_at", "TEXT"), ("source", "TEXT"),
+        ("updated_at", "TEXT"), ("source", "TEXT"), ("email", "TEXT"),
         ("requisite_id", "TEXT"), ("requisites_text", "TEXT"), ("items_json", "TEXT"),
         ("confirm_token", "TEXT"),
     ]
@@ -1252,6 +1258,11 @@ def _bot_secret_ok(supplied):
     return any(secrets.compare_digest(supplied, x) for x in candidates)
 
 
+def _valid_email(value):
+    value = (value or "").strip()
+    return bool(value) and len(value) <= 254 and re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", value) is not None
+
+
 def _apply_status(db, order, new_status, actor, note=""):
     old = order["status"] or ""
     now = datetime.now().isoformat(timespec="seconds")
@@ -1466,6 +1477,7 @@ def _order_notify_text(o):
         "Цена: " + str(o.get("price_rub") or 0) + " ₽ / " + str(o.get("price_ton") or 0) + " TON",
         "Оплата: " + str(o.get("method") or "—") + " (" + str(o.get("currency") or "") + ")",
         "Клиент: " + str(o.get("contact") or "—"),
+        "E-mail: " + str(o.get("email") or "—"),
     ])
     if o.get("requisites_text"):
         lines.append("Реквизиты оплаты: " + str(o.get("requisites_text")))
@@ -1526,6 +1538,9 @@ def api_order():
     contact = (data.get("contact") or "").strip()
     if len(contact) < 2:
         return jsonify({"ok": False, "error": "Укажите контакт для связи"}), 400
+    email = (data.get("email") or "").strip()[:254]
+    if not _valid_email(email):
+        return jsonify({"ok": False, "error": "Укажите корректный e-mail"}), 400
     raw_items = data.get("items")
     items = []
     if isinstance(raw_items, list):
@@ -1626,10 +1641,10 @@ def api_order():
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, slug, item_name, model, backdrop, platform, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO orders (created_at, slug, item_name, model, backdrop, platform, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, email, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (now, slug, name, model, backdrop, platform, serial, base_ton,
-         price_ton, price_usd, price_rub, currency, contact, method, comment, STATUS_NEW,
+         price_ton, price_usd, price_rub, currency, contact, email, method, comment, STATUS_NEW,
          worker_id, base_rub, profit_rub, 0.0, now,
          requisite.get("id") or "", requisites_text, json.dumps(items, ensure_ascii=False)),
     )
@@ -1643,7 +1658,7 @@ def api_order():
     _notify_new_order({
         "public_id": public_id, "item_name": name, "model": model, "backdrop": backdrop, "platform": platform, "serial": serial,
         "price_rub": price_rub, "price_ton": price_ton, "method": method, "currency": currency,
-        "contact": contact, "comment": comment, "created_at": now,
+        "contact": contact, "email": email, "comment": comment, "created_at": now,
         "requisites_text": requisites_text, "items": items,
     }, worker_chat)
     created_ts = _parse_ts(now)
@@ -1694,6 +1709,7 @@ def api_order_confirm():
             "platform": (row["platform"] if "platform" in row.keys() else "") or "",
             "serial": row["serial"], "price_rub": row["price_rub"], "price_ton": row["price_ton"],
             "method": row["method"], "currency": row["currency"], "contact": row["contact"],
+            "email": (row["email"] if "email" in row.keys() else "") or "",
             "requisites_text": (row["requisites_text"] if "requisites_text" in row.keys() else "") or "",
             "comment": row["comment"], "created_at": row["created_at"],
         }, worker_chat)
@@ -1740,6 +1756,12 @@ def api_bot_order():
     contact = (data.get("contact") or "").strip()[:200]
     if not name or len(contact) < 2:
         return jsonify({"ok": False, "error": "Укажите товар и контакт"}), 400
+    email = (data.get("email") or "").strip()[:254]
+    tg_uid = str(data.get("tg_user_id") or "").strip()
+    if not email and re.match(r"^\d{5,20}$", tg_uid):
+        email = tg_uid + "@telegram.org"
+    if not _valid_email(email):
+        return jsonify({"ok": False, "error": "Не указан корректный e-mail"}), 400
     try:
         price_rub = float(data.get("price_rub") or 0)
     except (TypeError, ValueError):
@@ -1762,9 +1784,9 @@ def api_bot_order():
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, source, requisite_id, requisites_text)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (now, "telegram-bot", name, "", "", 0, 0, 0, price_rub, currency, contact, method,
+        "INSERT INTO orders (created_at, slug, item_name, model, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, email, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, source, requisite_id, requisites_text)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (now, "telegram-bot", name, "", "", 0, 0, 0, price_rub, currency, contact, email, method,
          comment, STATUS_NEW, worker_id, 0.0, price_rub, 0.0, now, "bot",
          requisite.get("id") or "", requisites_text),
     )
@@ -1778,7 +1800,7 @@ def api_bot_order():
     _notify_new_order({
         "public_id": public_id, "item_name": name, "model": "", "serial": "",
         "price_rub": price_rub, "price_ton": 0, "method": method, "currency": currency,
-        "contact": contact, "comment": comment, "created_at": now,
+        "contact": contact, "email": email, "comment": comment, "created_at": now,
         "requisites_text": requisites_text,
     }, worker_chat)
     return jsonify({

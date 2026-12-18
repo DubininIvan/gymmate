@@ -409,6 +409,7 @@ function orderCard(o){
       '<div class="o-cell"><div class="k">Контакт клиента</div><div class="v">' + esc(o.contact || '—') + ' <button class="btn btn-sm btn-ghost" data-copy="' + esc(o.contact || '') + '">Копировать</button></div></div>' +
       '<div class="o-cell"><div class="k">Ваш заработок</div><div class="v" style="color:' + (fee > 0 ? 'var(--green)' : 'var(--muted)') + '">' + (o.status === STATUS_DONE ? rub(fee) : 'после выполнения') + '</div></div>' +
     '</div>' +
+    (o.email ? '<div class="o-note">E-mail: ' + esc(o.email) + '</div>' : '') +
     (o.comment ? '<div class="o-note">Комментарий: ' + esc(o.comment) + '</div>' : '') +
     (o.rejected_reason ? '<div class="o-note">Причина отклонения: ' + esc(o.rejected_reason) + '</div>' : '') +
     (o.taken_ts ? '<div class="o-note">Взята в работу: ' + mdt(o.taken_ts) + (o.completed_ts ? ' · выполнена: ' + mdt(o.completed_ts) : '') + '</div>' : '') +

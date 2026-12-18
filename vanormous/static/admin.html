@@ -1010,6 +1010,7 @@ function openOrderModal(o){
     ['Прибыль заказа', rub(o.profit_rub)],
     ['Заработок работника', rub(o.worker_fee_rub)],
     ['Клиент (контакт)', o.contact || '—'],
+    ['E-mail клиента', o.email || '—'],
     ['Способ оплаты', (o.method || '—') + ' · ' + (o.currency || '')],
     ['Реквизиты оплаты', o.requisites_text || '—'],
     ['Работник', o.worker_name || '— не назначен —'],
