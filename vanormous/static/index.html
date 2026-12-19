@@ -677,8 +677,8 @@ async function mountLottie(el, force){
   try {
     el.innerHTML = '';
     const anim = lib.loadAnimation({
-      container: el, renderer: 'canvas', loop: true, autoplay: !document.hidden, animationData: data,
-      rendererSettings: {preserveAspectRatio: 'xMidYMid meet', clearCanvas: true, progressiveLoad: false}
+      container: el, renderer: 'svg', loop: true, autoplay: !document.hidden, animationData: data,
+      rendererSettings: {preserveAspectRatio: 'xMidYMid meet', progressiveLoad: false, hideOnTransparent: true}
     });
     el._lottieAnim = anim;
     el.dataset.lottieState = 'playing';
