@@ -383,8 +383,8 @@ button:disabled{opacity:.55;cursor:default}
       <b>О магазине.</b> Vanormous — витрина коллекционных (NFT) подарков и других подарков Telegram.
       Цены указаны в рублях и TON; итоговая цена уже включает все комиссии — дополнительных доплат нет.
       <b>Как купить:</b> выберите коллекцию и подарок → «Купить» → укажите контакт (@username или телефон) и способ оплаты
-      (СБП — Т-Банк или TON) → нажмите «Оформить заказ» — появятся реквизиты для оплаты (на оплату отведено 30 минут),
-      переведите сумму и нажмите «Подтвердить оплату». Передача подарка занимает некоторое время — пожалуйста, ожидайте. Заказ обрабатывает сотрудник магазина; при вопросах пишите в поддержку:
+      (для заказов до 30 000 ₽ — СБП или TON, для заказов свыше 30 000 ₽ — только TON) → нажмите «Оплатить».
+      Оплата на сайте временно недоступна — после нажатия откроется страница «Временно недоступно». Передача подарка занимает некоторое время — пожалуйста, ожидайте. При вопросах пишите в поддержку:
       <a href="https://t.me/vanormous_ceo" target="_blank" rel="noopener">Telegram @vanormous_ceo</a>,
       <a href="https://t.me/VanormousHuds" target="_blank" rel="noopener">@VanormousHuds</a>,
       <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a>.
@@ -1292,7 +1292,7 @@ function renderCart(){
     '<div class="cart-total"><div><div class="muted small">Подарков: ' + cart.length + '</div><b>' + fmtNum(tot.rub) + ' ₽</b> <span class="muted small">≈ ' + fmtNum(tot.ton, 2) + ' TON</span></div>' +
     '<button class="btn-small btn-ghost" id="cartClear">Очистить корзину</button></div>' +
     '<div class="cart-actions"><button class="btn-primary" id="cartCheckout">Оформить заказ одним платежом</button></div>' +
-    '<div class="hint">Один заказ на все подарки, один платёж и одни реквизиты. На оплату отведено 30 минут. После оплаты передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
+    '<div class="hint">Один заказ на все подарки. После нажатия «Оплатить» откроется страница «Временно недоступно». Передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
   box.querySelectorAll('[data-cart-remove]').forEach(b => b.onclick = () => removeFromCart(b.dataset.cartRemove));
   $('cartClear').onclick = () => { if (cart.length && confirm('Очистить корзину?')){ cart = []; saveCart(); renderCart(); } };
   $('cartCheckout').onclick = () => openCheckout(cart.slice(), true);
@@ -1743,11 +1743,6 @@ function openLot(it){
   $('lotCart').onclick = () => { addToCart(it); };
 }
 
-const SBP_PHONE = '+7 928 842 4272';
-const SBP_BANK = 'Т-Банк';
-const SBP_RECIPIENT = 'Максим.М.';
-const TON_WALLET = 'UQB1MdYPbFEvZhB5Ib2-qPgYr7mCOhhQiUv_q6_4pxJICYdh';
-
 function copyText(text){
   const ok = () => toast('Скопировано');
   if (navigator.clipboard && navigator.clipboard.writeText){
@@ -1766,42 +1761,13 @@ function bindCopy(root){
     b.onclick = (e) => { e.stopPropagation(); copyText(b.dataset.copy); };
   });
 }
-function payRow(label, value, copy){
-  return '<div class="pay-row"><span>' + esc(label) + '</span><b>' + esc(value) + '</b>' +
-    (copy ? '<button class="copy-btn" data-copy="' + esc(copy) + '">Копировать</button>' : '') + '</div>';
+function paymentRuleText(amountRub){
+  const amount = Number(amountRub || 0);
+  if (amount > 30000) return 'Для заказов свыше 30 000 ₽ доступна только оплата TON (криптовалюта).';
+  if (amount > 20000) return 'Оплата заказа свыше 20 000 до 30 000 ₽ производится в 3 платежа: 10 000 ₽, 10 000 ₽ и остаток от суммы заказа.';
+  if (amount > 10000) return 'Оплата заказа свыше 10 000 до 20 000 ₽ производится в 2 этапа: первый платёж 10 000 ₽, второй — остаток от суммы заказа.';
+  return 'Оплата заказа до 10 000 ₽ производится одним платежом.';
 }
-function payDetailsHtml(method, amountRub, amountTon){
-  if (method === 'TON'){
-    return '<div class="pay-box"><div class="pay-title">Реквизиты TON-кошелька</div>' +
-      payRow('Кошелёк TON', TON_WALLET, TON_WALLET) +
-      payRow('Сумма к переводу', fmtNum(amountTon, 2) + ' TON', String(amountTon)) + '</div>';
-  }
-  return '<div class="pay-box"><div class="pay-title">Реквизиты СБП — строго на Т-Банк</div>' +
-    payRow('Номер', SBP_PHONE, SBP_PHONE) +
-    payRow('Банк', SBP_BANK, '') +
-    payRow('Получатель', SBP_RECIPIENT, '') +
-    payRow('Сумма к переводу', fmtNum(amountRub) + ' ₽', String(amountRub)) + '</div>';
-}
-function paymentBlock(pm){
-  if (!pm) return '';
-  if (pm.method === 'TON' || pm.type === 'crypto'){
-    const wallet = pm.wallet || pm.address || TON_WALLET;
-    const title = 'Оплата заказа ' + (pm.order_id || '') + ' — ' + (pm.title || 'TON — кошелёк');
-    return '<div class="pay-box"><div class="pay-title">' + esc(title) + '</div>' +
-      payRow(pm.network && pm.network !== 'TON' ? 'Кошелёк ' + pm.network : 'Кошелёк TON', wallet, wallet) +
-      payRow('Сумма к переводу', fmtNum(pm.amount, 2) + ' ' + (pm.currency || 'TON'), String(pm.amount)) + '</div>';
-  }
-  const phone = pm.phone || SBP_PHONE;
-  const bank = pm.bank || SBP_BANK;
-  const recipient = pm.recipient !== undefined ? pm.recipient : SBP_RECIPIENT;
-  const title = 'Оплата заказа ' + (pm.order_id || '') + ' — ' + (pm.title || ('СБП — ' + bank));
-  return '<div class="pay-box"><div class="pay-title">' + esc(title) + '</div>' +
-    payRow('Номер', phone, phone) +
-    payRow('Банк', bank, '') +
-    (recipient ? payRow('Получатель', recipient, '') : '') +
-    payRow('Сумма к переводу', fmtNum(pm.amount) + ' ₽', String(pm.amount)) + '</div>';
-}
-
 function openOrder(it){
   openCheckout([cartItemFromLot(it)], false);
 }
@@ -1816,6 +1782,13 @@ function openCheckout(items, isCart){
   const totalRub = items.reduce((s, x) => s + Number(x.price_rub || 0), 0);
   const totalTon = items.reduce((s, x) => s + Number(x.price_ton || 0), 0);
   const first = items[0] || {};
+  const onlyTon = totalRub > 30000;
+  const methodOptions = onlyTon
+    ? '<option value="TON">TON — кошелёк</option>'
+    : '<option value="СБП">СБП — перевод по номеру</option><option value="TON">TON — кошелёк</option>';
+  const currencyOptions = onlyTon
+    ? '<option value="TON">TON</option>'
+    : '<option value="RUB">Рубли (₽)</option><option value="TON">TON</option>';
   const summary = items.length === 1
     ? '<div class="summary"><div><b>' + esc(first.item_name || first.title || first.gift_name) + '</b></div>' +
       '<div style="margin-top:4px">' + fmtNum(totalRub) + ' ₽ · ' + fmtNum(totalTon, 2) + ' TON</div></div>'
@@ -1831,108 +1804,33 @@ function openCheckout(items, isCart){
       '<input id="oContact" placeholder="@username" autocomplete="off"></div>' +
     '<div class="field"><label>E-mail (необязательно)</label>' +
       '<input id="oEmail" type="email" placeholder="name@example.com" autocomplete="email"></div>' +
-    '<div class="field"><label>Способ оплаты</label><select id="oMethod">' +
-      '<option value="СБП">СБП — перевод по номеру</option>' +
-      '<option value="TON">TON — кошелёк</option></select></div>' +
-    '<div class="field"><label>Валюта оплаты</label><select id="oCurrency">' +
-      '<option value="RUB">Рубли (₽)</option><option value="TON">TON</option></select></div>' +
+    '<div class="field"><label>Способ оплаты</label><select id="oMethod">' + methodOptions + '</select></div>' +
+    '<div class="field"><label>Валюта оплаты</label><select id="oCurrency">' + currencyOptions + '</select></div>' +
     '<div class="field"><label>Комментарий (необязательно)</label><textarea id="oComment" placeholder="Пожелания…"></textarea></div>' +
-    '<button class="btn-primary" id="oSubmit">Оформить заказ</button>' +
-    '<div class="hint">Реквизиты для оплаты появятся после оформления заказа. На оплату отведено 30 минут. После перевода нажмите «Подтвердить оплату». Передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
+    '<div class="hint" id="payRule">' + esc(paymentRuleText(totalRub)) + '</div>' +
+    '<button class="btn-primary" id="oSubmit">Оплатить</button>' +
+    '<div class="hint">После нажатия «Оплатить» откроется страница «Временно недоступно».</div>';
 
   function syncCurrency(){
+    if (onlyTon){ $('oCurrency').value = 'TON'; return; }
     const method = $('oMethod').value;
     $('oCurrency').value = method === 'TON' ? 'TON' : 'RUB';
   }
   syncCurrency();
   $('oMethod').onchange = syncCurrency;
   $('oCurrency').onchange = () => {
+    if (onlyTon){ $('oCurrency').value = 'TON'; $('oMethod').value = 'TON'; return; }
     $('oMethod').value = $('oCurrency').value === 'TON' ? 'TON' : 'СБП';
     syncCurrency();
   };
   $('closeOrder').onclick = closeModals;
   modal.onclick = (e) => { if (e.target === modal) closeModals(); };
-  $('oSubmit').onclick = async () => {
+  $('oSubmit').onclick = () => {
     const contact = $('oContact').value.trim();
     if (contact.length < 2){ toast('Укажите Telegram или телефон'); return; }
     const email = ($('oEmail').value || '').trim();
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast('Укажите корректный e-mail'); return; }
-    $('oSubmit').disabled = true;
-    const payloadItems = items.map(x => ({
-      slug: x.slug,
-      item_name: x.item_name || x.title || x.gift_name,
-      model: x.model_display || x.model || '',
-      backdrop: x.backdrop || '',
-      platform: x.platform || '',
-      serial: x.serial || '',
-      base_ton: x.base_ton || 0,
-      price_ton: x.price_ton || 0,
-      price_usd: x.price_usd || 0,
-      price_rub: x.price_rub || 0
-    }));
-    const body = {
-      contact: contact, email: email, method: $('oMethod').value, currency: $('oCurrency').value,
-      comment: $('oComment').value, items: payloadItems
-    };
-    if (items.length === 1 && payloadItems[0]){
-      Object.assign(body, {
-        slug: payloadItems[0].slug, item_name: payloadItems[0].item_name,
-        model: payloadItems[0].model, backdrop: payloadItems[0].backdrop, platform: payloadItems[0].platform, serial: payloadItems[0].serial,
-        base_ton: payloadItems[0].base_ton, price_ton: payloadItems[0].price_ton,
-        price_usd: payloadItems[0].price_usd, price_rub: payloadItems[0].price_rub
-      });
-    }
-    const titleText = items.length === 1
-      ? (first.item_name || first.title || first.gift_name)
-      : ('Корзина — ' + items.length + ' подарков');
-    try {
-      const r = await fetch('/api/order', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(body)
-      });
-      const data = await r.json();
-      if (!data.ok) throw new Error(data.error || 'Ошибка');
-      const confirmToken = data.confirm_token || '';
-      if (isCart){ cart = []; saveCart(); }
-      const pm = data.payment || {};
-      pm.order_id = data.order_id;
-      box.innerHTML =
-        '<button class="close" id="closeOrder2">×</button>' +
-        '<div class="ok-box"><div style="font-size:42px">✓</div>' +
-        '<div class="big">Заказ принят</div><div class="num">' + esc(data.order_id) + '</div>' +
-        '<div class="m-sub" style="margin-top:8px">' + esc(titleText) + '</div>' +
-        '<div style="height:8px"></div>' + paymentBlock(pm) +
-        '<div class="hint" style="margin-top:4px">' + esc(data.message) + '</div>' +
-        '<div class="pay-timer" id="payTimer"></div>' +
-        '<div style="height:10px"></div>' +
-        '<button class="btn-primary" id="payConfirm">Подтвердить оплату</button>' +
-        '<div style="height:8px"></div>' +
-        '<button class="btn-ghost" id="okClose" style="width:100%">Закрыть</button></div>';
-      bindCopy(box);
-      startPayTimer(Number(data.payment_deadline_ts) || (Math.floor(Date.now() / 1000) + 30 * 60));
-      $('closeOrder2').onclick = closeModals;
-      $('okClose').onclick = closeModals;
-      $('payConfirm').onclick = async () => {
-        const btn = $('payConfirm');
-        if (btn) btn.disabled = true;
-        try {
-          const rr = await fetch('/api/order/confirm', {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ order_id: data.order_id, confirm_token: confirmToken })
-          });
-          const cd = await rr.json();
-          if (!cd.ok) throw new Error(cd.error || 'Ошибка');
-          const b = $('payConfirm');
-          if (b){
-            const div = document.createElement('div');
-            div.className = 'pay-confirmed';
-            div.textContent = '✓ Оплата подтверждена. ' + (cd.message || '');
-            b.replaceWith(div);
-          }
-          toast('Оплата подтверждена');
-        } catch (e){ toast(e.message); if (btn) btn.disabled = false; }
-      };
-    } catch (e){ toast(e.message); $('oSubmit').disabled = false; }
+    window.location.href = '/unavailable';
   };
 }
 

@@ -98,10 +98,10 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126 Safari/537.36")
 
 # Наценки/комиссии, % от цены лота на бирже
-SHOP_FEE_PCT = 10.0     # комиссия магазина (наш заработок), итоговая наценка 16% с трейдером и выводом
+SHOP_FEE_PCT = 6.0      # комиссия магазина (наш заработок), итоговая наценка 12% с трейдером и выводом
 TRADER_FEE_PCT = 5.0    # комиссия трейдера
 WITHDRAW_FEE_PCT = 1.0  # комиссия за вывод с биржи
-FIXED_FEE_TON = 4.0     # стандартная фиксированная надбавка к каждому лоту, TON
+FIXED_FEE_TON = 1.2     # стандартная фиксированная надбавка к каждому лоту, TON
 REFRESH_SEC = 5
 
 # Реквизиты для оплаты (выдаются по очереди при создании заявки)
@@ -146,6 +146,7 @@ LOGIN_FAIL_LIMIT = 8
 LOGIN_FAIL_WINDOW = 600
 WORKER_LOGIN_FAIL_LIMIT = 15
 PAYMENT_MINUTES = 30
+PAYMENTS_UNAVAILABLE = True
 MSK = timezone(timedelta(hours=3))
 
 
@@ -459,6 +460,11 @@ def privacy_page():
 @app.get("/tariffs")
 def tariffs_page():
     return send_from_directory(STATIC_DIR, "tariffs.html")
+
+
+@app.get("/unavailable")
+def unavailable_page():
+    return send_from_directory(STATIC_DIR, "unavailable.html")
 
 
 @app.before_request
@@ -1526,6 +1532,8 @@ def _worker_chat_id(db, worker_id):
 
 @app.post("/api/order")
 def api_order():
+    if PAYMENTS_UNAVAILABLE:
+        return jsonify({"ok": False, "error": "Временно недоступно"}), 503
     order_bucket = "order:" + _client_ip()
     wait = _login_retry_after(order_bucket, 20, LOGIN_FAIL_WINDOW)
     if wait:
@@ -1738,6 +1746,8 @@ def api_bot_register_admin():
 
 @app.post("/api/bot/order")
 def api_bot_order():
+    if PAYMENTS_UNAVAILABLE:
+        return jsonify({"ok": False, "error": "Временно недоступно"}), 503
     if not (BOT_API_SECRET or TELEGRAM_BOT_TOKEN):
         return jsonify({"ok": False, "error": "Приём заказов из бота не настроен"}), 503
     supplied = (request.headers.get("X-Bot-Secret") or "").strip()
