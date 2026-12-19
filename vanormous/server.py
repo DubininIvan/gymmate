@@ -987,6 +987,17 @@ def init_db():
             user_agent TEXT
         )
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS admin_login_challenges (
+            challenge TEXT PRIMARY KEY,
+            salt TEXT,
+            digest TEXT,
+            expires_ts REAL,
+            attempts INTEGER DEFAULT 0,
+            ip TEXT,
+            created_at TEXT
+        )
+    """)
     db.commit()
     db.close()
 
@@ -1048,8 +1059,6 @@ def _admin_password_ok(pw):
 
 _login_events = {}
 _login_lock = threading.Lock()
-_admin_2fa_lock = threading.Lock()
-_admin_2fa_codes = {}
 
 
 def _client_ip():
@@ -2014,20 +2023,24 @@ def api_admin_login():
     code = f"{secrets.randbelow(1000000):06d}"
     challenge = secrets.token_urlsafe(32)
     salt = secrets.token_hex(16)
-    now = time.time()
-    with _admin_2fa_lock:
-        for key in [k for k, v in _admin_2fa_codes.items() if v.get("expires", 0) <= now]:
-            _admin_2fa_codes.pop(key, None)
-        _admin_2fa_codes[challenge] = {
-            "salt": salt,
-            "digest": _admin_code_digest(salt, code),
-            "expires": now + ADMIN_2FA_TTL,
-            "attempts": 0,
-            "ip": ip,
-        }
+    now_ts = time.time()
+    db = get_db()
+    db.execute("DELETE FROM admin_login_challenges WHERE expires_ts <= ?", (now_ts,))
+    db.execute(
+        "INSERT INTO admin_login_challenges (challenge, salt, digest, expires_ts, attempts, ip, created_at) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (
+            challenge, salt, _admin_code_digest(salt, code), now_ts + ADMIN_2FA_TTL, 0, ip,
+            datetime.now().isoformat(timespec="seconds"),
+        ),
+    )
+    db.commit()
+    db.close()
     if not _admin_2fa_send_code(code, ip):
-        with _admin_2fa_lock:
-            _admin_2fa_codes.pop(challenge, None)
+        db = get_db()
+        db.execute("DELETE FROM admin_login_challenges WHERE challenge=?", (challenge,))
+        db.commit()
+        db.close()
         _admin_audit("2fa_send_failed", "Не удалось отправить код", ip)
         return jsonify({"ok": False, "error": "Не удалось отправить код в Telegram. Попробуйте позже."}), 503
     _admin_audit("2fa_code_sent", "Код отправлен в Telegram", ip)
@@ -2051,36 +2064,42 @@ def api_admin_login_verify():
         _login_record(bucket)
         _admin_audit("2fa_failed", "Неверный формат кода", ip)
         return jsonify({"ok": False, "error": "Введите 6-значный код из Telegram"}), 401
-    now = time.time()
+    now_ts = time.time()
     ok = False
     reason = "bad"
-    with _admin_2fa_lock:
-        rec = _admin_2fa_codes.get(challenge)
-        if not rec or rec.get("expires", 0) <= now:
-            _admin_2fa_codes.pop(challenge, None)
-            reason = "expired"
-        elif rec.get("ip") != ip:
-            _admin_2fa_codes.pop(challenge, None)
-            reason = "ip"
-        elif int(rec.get("attempts", 0)) >= ADMIN_2FA_MAX_ATTEMPTS:
-            _admin_2fa_codes.pop(challenge, None)
-            reason = "expired"
+    db = get_db()
+    row = db.execute("SELECT * FROM admin_login_challenges WHERE challenge=?", (challenge,)).fetchone()
+    if not row:
+        reason = "expired"
+    elif float(row["expires_ts"] or 0) <= now_ts:
+        db.execute("DELETE FROM admin_login_challenges WHERE challenge=?", (challenge,))
+        db.commit()
+        reason = "expired"
+    elif int(row["attempts"] or 0) >= ADMIN_2FA_MAX_ATTEMPTS:
+        db.execute("DELETE FROM admin_login_challenges WHERE challenge=?", (challenge,))
+        db.commit()
+        reason = "expired"
+    else:
+        supplied_digest = _admin_code_digest(row["salt"], code)
+        if secrets.compare_digest(str(row["digest"] or ""), supplied_digest):
+            db.execute("DELETE FROM admin_login_challenges WHERE challenge=?", (challenge,))
+            db.commit()
+            ok = True
         else:
-            supplied_digest = _admin_code_digest(rec.get("salt"), code)
-            if secrets.compare_digest(str(rec.get("digest") or ""), supplied_digest):
-                _admin_2fa_codes.pop(challenge, None)
-                ok = True
+            attempts = int(row["attempts"] or 0) + 1
+            if attempts >= ADMIN_2FA_MAX_ATTEMPTS:
+                db.execute("DELETE FROM admin_login_challenges WHERE challenge=?", (challenge,))
+                db.commit()
+                reason = "expired"
             else:
-                rec["attempts"] = int(rec.get("attempts", 0)) + 1
-                if rec["attempts"] >= ADMIN_2FA_MAX_ATTEMPTS:
-                    _admin_2fa_codes.pop(challenge, None)
-                    reason = "expired"
+                db.execute("UPDATE admin_login_challenges SET attempts=? WHERE challenge=?", (attempts, challenge))
+                db.commit()
+                reason = "bad"
+    db.close()
     if not ok:
         _login_record(bucket)
         if reason == "expired":
             msg = "Код истёк или попытки исчерпаны. Войдите заново."
-        elif reason == "ip":
-            msg = "Код запрошен с другого адреса. Войдите заново."
         else:
             msg = "Неверный код. Попробуйте ещё раз."
         _admin_audit("2fa_failed", msg, ip)

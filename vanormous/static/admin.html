@@ -1114,7 +1114,16 @@ $('loginVerifyBtn').onclick = async () => {
     $('loginStep1').style.display = 'block';
     $('loginStep2').style.display = 'none';
     enterApp();
-  } catch(e){ $('loginErr').textContent = e.message; }
+  } catch(e){
+    const msg = e.message;
+    if (msg.indexOf('Войдите заново') !== -1){
+      showLogin();
+      $('loginErr').textContent = msg;
+      $('loginPw').focus();
+    } else {
+      $('loginErr').textContent = msg;
+    }
+  }
   $('loginVerifyBtn').disabled = false;
 };
 $('loginBackBtn').onclick = () => { showLogin(); $('loginPw').focus(); };
