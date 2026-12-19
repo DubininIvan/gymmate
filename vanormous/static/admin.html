@@ -170,8 +170,17 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     <img class="login-logo" src="/static/logo.png" alt="Vanormous">
     <h1>Vanormous — админ</h1>
     <p>Главный личный кабинет владельца: заявки, выполненные заказы, сотрудники, финансы и настройки.</p>
-    <input id="loginPw" type="password" placeholder="Пароль администратора" autocomplete="current-password">
-    <button class="btn" id="loginBtn">Войти</button>
+    <div id="loginStep1">
+      <input id="loginPw" type="password" placeholder="Пароль администратора" autocomplete="current-password">
+      <button class="btn" id="loginBtn">Войти</button>
+      <p style="font-size:12px;margin:10px 0 0">После пароля придёт код подтверждения в Telegram администратора.</p>
+    </div>
+    <div id="loginStep2" style="display:none">
+      <p style="margin-bottom:10px">Код отправлен в Telegram администратора. Введите 6 цифр:</p>
+      <input id="loginCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 цифр" autocomplete="one-time-code">
+      <button class="btn" id="loginVerifyBtn">Подтвердить</button>
+      <button class="btn btn-ghost" id="loginBackBtn" style="margin-top:8px;width:100%">Назад</button>
+    </div>
     <div class="err" id="loginErr"></div>
   </div>
 </div>
@@ -184,6 +193,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
         <div class="hspace"></div>
         <a class="hbtn" href="/" target="_blank" style="text-decoration:none">Витрина ↗</a>
         <button class="hbtn" id="refreshBtn">Обновить</button>
+        <button class="hbtn" id="logoutAllBtn">Выйти везде</button>
         <button class="hbtn" id="logoutBtn">Выйти</button>
       </div>
       <nav class="tabs" id="tabs"></nav>
@@ -196,6 +206,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 <div class="toast" id="toast"></div>
 
 <script>
+try { localStorage.removeItem('van_admin_token'); } catch(e){}
 const $ = id => document.getElementById(id);
 function syncHeaderSpace(){
   const h = document.querySelector('header');
@@ -244,7 +255,7 @@ const dayLabel = s => { if (!s) return ''; const p = String(s).split('-'); retur
 const STATUS_NEW = 'ожидает оплаты', STATUS_PAID = 'оплата подтверждена', STATUS_WORK = 'в работе',
       STATUS_DONE = 'выполнена', STATUS_REJECT = 'отклонена';
 
-let TOKEN = localStorage.getItem('van_admin_token') || '';
+let LOGIN_CHALLENGE = '';
 let TAB = 'overview';
 let WORKERS = [];
 let ORDERS = [];
@@ -282,11 +293,23 @@ function fallbackCopy(text, ok){
   ta.remove();
 }
 
+function getCookie(name){
+  const parts = document.cookie ? document.cookie.split('; ') : [];
+  for (const p of parts){
+    const i = p.indexOf('=');
+    if (i > 0 && p.slice(0, i) === name) return decodeURIComponent(p.slice(i + 1));
+  }
+  return '';
+}
 async function api(url, opts){
   opts = opts || {};
   const headers = Object.assign({'Content-Type': 'application/json'}, opts.headers || {});
-  if (TOKEN) headers['X-Admin-Token'] = TOKEN;
-  const r = await fetch(url, Object.assign({}, opts, { headers }));
+  const method = (opts.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD'){
+    const csrf = getCookie('admin_csrf');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
+  const r = await fetch(url, Object.assign({}, opts, { headers, credentials: 'same-origin' }));
   let d = {};
   try { d = await r.json(); } catch(e){}
   if (r.status === 401 && url.indexOf('/api/admin/login') === -1){
@@ -358,6 +381,10 @@ function showLogin(){
   $('app').style.display = 'none';
   $('login').style.display = 'flex';
   document.body.style.paddingTop = '0px';
+  LOGIN_CHALLENGE = '';
+  if ($('loginStep1')) $('loginStep1').style.display = 'block';
+  if ($('loginStep2')) $('loginStep2').style.display = 'none';
+  if ($('loginCode')) $('loginCode').value = '';
 }
 function enterApp(){
   $('login').style.display = 'none';
@@ -920,6 +947,9 @@ async function loadSettings(){
     const s = await api('/api/admin/settings');
     const req = s.requisites;
     const n = s.notify || {};
+    const logRows = (s.security_log || []).map(x =>
+      '<tr><td>' + esc(String(x.at || '').replace('T', ' ').slice(0, 19)) + '</td><td>' + esc(x.event || '') + '</td><td>' + esc(x.detail || '') + '</td><td>' + esc(x.ip || '') + '</td></tr>'
+    ).join('');
     $('content').innerHTML =
       '<h2>Настройки</h2><div class="sub">Реквизиты оплаты, комиссии, доля работников и пароль администратора</div>' +
       '<div class="grid2">' +
@@ -966,10 +996,14 @@ async function loadSettings(){
         '</div>' +
         '<div class="muted small">Почта: на бесплатном Render SMTP-порты закрыты, поэтому используйте Resend — переменные RESEND_API_KEY, ORDER_EMAIL_TO (почта, на которую зарегистрирован Resend), EMAIL_FROM=onboarding@resend.dev; для платного Render/локально работает SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ORDER_EMAIL_TO. Telegram: переменная TELEGRAM_BOT_TOKEN; администратор задаётся только переменной окружения TELEGRAM_ADMIN_CHAT_ID на сервере (узнать свой chat_id можно командой /chatid боту). Работник подключается командой «/start <его токен>».</div>' +
       '</div>' +
+      '<div class="panel"><h3>Журнал входов</h3>' +
+        (logRows ? '<div class="tbl-wrap"><table><thead><tr><th>Время</th><th>Событие</th><th>Подробности</th><th>IP</th></tr></thead><tbody>' + logRows + '</tbody></table></div>' : '<div class="muted small">Пока нет записей.</div>') +
+        '<div class="muted small" style="margin-top:8px">Сессия администратора действует ' + esc(String(s.admin_session_hours || 12)) + ' ч; при новом входе прежние сессии завершаются.</div>' +
+      '</div>' +
       '<div class="panel"><h3>Страницы</h3>' +
         '<div class="kv">' +
           '<div class="k">Витрина</div><div class="v"><a href="/" target="_blank">/</a></div>' +
-          '<div class="k">Админ-панель</div><div class="v">/admin</div>' +
+          '<div class="k">Админ-панель</div><div class="v">' + esc(location.pathname) + '</div>' +
           '<div class="k">Кабинет работника</div><div class="v">/token — токен вводится вручную (ссылки с токеном отключены)</div>' +
         '</div>' +
       '</div>';
@@ -987,7 +1021,7 @@ async function loadSettings(){
         const pr = await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ current_password: $('pwCur').value, new_password: $('pwNew').value }) });
         toast(pr.re_auth ? 'Пароль изменён. Войдите заново.' : 'Пароль изменён');
         $('pwCur').value = ''; $('pwNew').value = '';
-        if (pr.re_auth){ TOKEN = ''; localStorage.removeItem('van_admin_token'); showLogin(); }
+        if (pr.re_auth){ showLogin(); }
       } catch(e){ toast(e.message); }
     };
   } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
@@ -1041,25 +1075,62 @@ $('loginBtn').onclick = async () => {
   $('loginBtn').disabled = true;
   $('loginErr').textContent = '';
   try {
-    const r = await fetch('/api/admin/login', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ password: pw }) });
+    const r = await fetch('/api/admin/login', {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ password: pw })
+    });
     const d = await r.json();
     if (!r.ok || !d.ok) throw new Error(d.error || 'Ошибка входа');
-    TOKEN = d.token;
-    localStorage.setItem('van_admin_token', TOKEN);
+    if (d.twofa_required){
+      LOGIN_CHALLENGE = d.challenge || '';
+      $('loginPw').value = '';
+      $('loginStep1').style.display = 'none';
+      $('loginStep2').style.display = 'block';
+      $('loginErr').textContent = '';
+      $('loginCode').focus();
+      return;
+    }
     $('loginPw').value = '';
     enterApp();
   } catch(e){ $('loginErr').textContent = e.message; }
   $('loginBtn').disabled = false;
 };
+$('loginVerifyBtn').onclick = async () => {
+  const code = $('loginCode').value.trim();
+  if (!/^\d{6}$/.test(code)){ $('loginErr').textContent = 'Введите 6-значный код из Telegram'; return; }
+  $('loginVerifyBtn').disabled = true;
+  $('loginErr').textContent = '';
+  try {
+    const r = await fetch('/api/admin/login/verify', {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ challenge: LOGIN_CHALLENGE, code: code })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || 'Ошибка проверки кода');
+    LOGIN_CHALLENGE = '';
+    $('loginCode').value = '';
+    $('loginPw').value = '';
+    $('loginStep1').style.display = 'block';
+    $('loginStep2').style.display = 'none';
+    enterApp();
+  } catch(e){ $('loginErr').textContent = e.message; }
+  $('loginVerifyBtn').disabled = false;
+};
+$('loginBackBtn').onclick = () => { showLogin(); $('loginPw').focus(); };
 $('loginPw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('loginCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginVerifyBtn').click(); });
 $('logoutBtn').onclick = async () => {
   try { await api('/api/admin/logout', { method: 'POST' }); } catch(e){}
-  TOKEN = ''; localStorage.removeItem('van_admin_token'); showLogin();
+  showLogin();
+};
+$('logoutAllBtn').onclick = async () => {
+  try { await api('/api/admin/logout-all', { method: 'POST' }); } catch(e){}
+  showLogin();
 };
 $('refreshBtn').onclick = () => loadTab();
 
 (async function init(){
-  if (!TOKEN){ showLogin(); return; }
   try {
     await api('/api/admin/overview');
     enterApp();

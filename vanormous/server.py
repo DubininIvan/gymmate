@@ -139,7 +139,10 @@ STATUS_DONE = "выполнена"
 STATUS_REJECT = "отклонена"
 ACTIVE_STATUSES = (STATUS_NEW, STATUS_PAID, STATUS_WORK)
 DEFAULT_WORKER_SHARE = 30.0
-ADMIN_SESSION_DAYS = 7
+ADMIN_SESSION_HOURS = 12
+ADMIN_SESSION_SECONDS = ADMIN_SESSION_HOURS * 3600
+ADMIN_2FA_TTL = 300
+ADMIN_2FA_MAX_ATTEMPTS = 5
 WORKER_TOKEN_DAYS = 180
 ADMIN_PBKDF2_ITERS = 260000
 LOGIN_FAIL_LIMIT = 8
@@ -170,6 +173,11 @@ TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 BOT_API_SECRET = (os.environ.get("BOT_API_SECRET") or "").strip()
 DEFAULT_TELEGRAM_ADMIN_CHAT_ID = "8465608113"
+ADMIN_PANEL_SLUG = re.sub(
+    r"[^a-zA-Z0-9_-]", "",
+    (os.environ.get("ADMIN_PATH") or "vn-panel-4f7c9a").strip().strip("/"),
+) or "vn-panel-4f7c9a"
+COOKIE_SECURE = (os.environ.get("COOKIE_SECURE") or "1").strip().lower() not in ("0", "false", "no")
 
 app = Flask(__name__, static_folder=None)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800
@@ -430,10 +438,14 @@ def index():
     return send_from_directory(STATIC_DIR, "index.html")
 
 
-@app.get("/admin")
-@app.get("/admin/")
+@app.get("/" + ADMIN_PANEL_SLUG)
+@app.get("/" + ADMIN_PANEL_SLUG + "/")
 def admin_page():
-    return send_from_directory(STATIC_DIR, "admin.html")
+    resp = send_from_directory(STATIC_DIR, "admin.html")
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    return resp
 
 
 @app.get("/token")
@@ -479,13 +491,34 @@ def _security_headers(resp):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; "
+        "media-src 'self' https: blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+    )
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if request.is_secure or (request.headers.get("X-Forwarded-Proto") or "").lower() == "https":
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    path = (request.path or "").rstrip("/")
+    sensitive = (
+        path.startswith("/api/admin")
+        or path == "/token"
+        or path.startswith("/token/")
+        or path == "/" + ADMIN_PANEL_SLUG
+    )
+    if sensitive:
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+        resp.headers["Pragma"] = "no-cache"
+        resp.headers["Expires"] = "0"
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     return resp
 
 
 @app.get("/static/<path:path>")
 def static_files(path):
+    if path.replace("\\", "/").lower() == "admin.html":
+        return jsonify({"ok": False, "error": "not found"}), 404
     return send_from_directory(STATIC_DIR, path)
 
 
@@ -933,7 +966,25 @@ def init_db():
         CREATE TABLE IF NOT EXISTS admin_sessions (
             token TEXT PRIMARY KEY,
             created_at TEXT,
-            expires_at TEXT
+            expires_at TEXT,
+            csrf_token TEXT
+        )
+    """)
+    if USE_PG:
+        cur = db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='admin_sessions'")
+        scols = {r["column_name"] for r in cur.fetchall()}
+    else:
+        scols = {r[1] for r in db.execute("PRAGMA table_info(admin_sessions)").fetchall()}
+    if "csrf_token" not in scols:
+        db.execute("ALTER TABLE admin_sessions ADD COLUMN csrf_token TEXT")
+    db.execute(f"""
+        CREATE TABLE IF NOT EXISTS admin_security_log (
+            id {pk},
+            at TEXT,
+            ip TEXT,
+            event TEXT,
+            detail TEXT,
+            user_agent TEXT
         )
     """)
     db.commit()
@@ -997,11 +1048,16 @@ def _admin_password_ok(pw):
 
 _login_events = {}
 _login_lock = threading.Lock()
+_admin_2fa_lock = threading.Lock()
+_admin_2fa_codes = {}
 
 
 def _client_ip():
-    xff = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-    return xff or (request.headers.get("CF-Connecting-IP") or "").strip() or (request.remote_addr or "unknown")
+    xff = request.headers.get("X-Forwarded-For") or ""
+    parts = [p.strip() for p in xff.split(",") if p.strip()]
+    if parts:
+        return parts[-1][:80]
+    return (request.remote_addr or "unknown")[:80]
 
 
 def _login_retry_after(bucket, limit, window):
@@ -1034,30 +1090,130 @@ def _login_clear(bucket):
 
 
 def _admin_token():
-    return request.headers.get("X-Admin-Token") or request.cookies.get("admin_session") or ""
+    return (request.cookies.get("admin_session") or "").strip()
 
 
-def _admin_check():
+def _admin_session():
     t = _admin_token()
     if not t:
         return None
     db = get_db()
-    row = db.execute("SELECT expires_at FROM admin_sessions WHERE token=?", (t,)).fetchone()
+    row = db.execute(
+        "SELECT token, expires_at, csrf_token FROM admin_sessions WHERE token=?", (t,)
+    ).fetchone()
     db.close()
     if not row:
         return None
     try:
+        if not str(row["csrf_token"] or ""):
+            return None
         if datetime.fromisoformat(row["expires_at"]) <= datetime.now():
             return None
     except Exception:
         return None
-    return t
+    return row
+
+
+def _admin_check():
+    return _admin_session() is not None
 
 
 def _admin_guard():
-    if _admin_check():
-        return None
-    return jsonify({"ok": False, "error": "Требуется вход администратора"}), 401
+    session = _admin_session()
+    if not session:
+        return jsonify({"ok": False, "error": "Требуется вход администратора"}), 401
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        supplied = (request.headers.get("X-CSRF-Token") or "").strip()
+        stored = str(session["csrf_token"] or "")
+        if not supplied or not stored or not secrets.compare_digest(supplied, stored):
+            _admin_audit("csrf_failed", request.path)
+            return jsonify({"ok": False, "error": "Неверный CSRF-токен. Обновите страницу."}), 403
+    return None
+
+
+def _admin_audit(event, detail="", ip=None):
+    try:
+        db = get_db()
+        db.execute(
+            "INSERT INTO admin_security_log (at, ip, event, detail, user_agent) VALUES (?,?,?,?,?)",
+            (
+                datetime.now().isoformat(timespec="seconds"),
+                (ip or _client_ip())[:80],
+                str(event or "")[:60],
+                str(detail or "")[:300],
+                (request.headers.get("User-Agent") or "")[:300],
+            ),
+        )
+        db.commit()
+        db.close()
+    except Exception:
+        pass
+
+
+def _admin_code_digest(salt, code):
+    return hashlib.sha256((str(salt) + ":" + str(code)).encode("utf-8")).hexdigest()
+
+
+def _admin_2fa_send_code(code, ip):
+    chat = _telegram_admin_chat()
+    if not chat or not _telegram_token():
+        return False
+    text = (
+        "🔐 Вход в админ-панель Vanormous\n\n"
+        "Код: " + str(code) + "\n"
+        "Действует 5 минут.\n"
+        "IP: " + str(ip) + "\n\n"
+        "Если это не вы — смените пароль."
+    )
+    return _telegram_send_sync(chat, text)
+
+
+def _admin_notify_login(ip):
+    chat = _telegram_admin_chat()
+    if not chat or not _telegram_token():
+        return
+    ua = (request.headers.get("User-Agent") or "—")[:120]
+    text = (
+        "✅ Вход в админ-панель Vanormous\n"
+        "Время: " + _msk_now().strftime("%d.%m.%Y %H:%M:%S") + " МСК\n"
+        "IP: " + str(ip) + "\n"
+        "Устройство: " + ua + "\n\n"
+        "Если это не вы — смените пароль."
+    )
+    _telegram_send_sync(chat, text)
+
+
+def _admin_create_session():
+    token = secrets.token_urlsafe(32)
+    csrf = secrets.token_urlsafe(32)
+    now = datetime.now()
+    expires = now + timedelta(seconds=ADMIN_SESSION_SECONDS)
+    db = get_db()
+    db.execute("DELETE FROM admin_sessions")
+    db.execute(
+        "INSERT INTO admin_sessions (token, created_at, expires_at, csrf_token) VALUES (?,?,?,?)",
+        (token, now.isoformat(timespec="seconds"), expires.isoformat(timespec="seconds"), csrf),
+    )
+    db.commit()
+    db.close()
+    return token, csrf, expires.isoformat(timespec="seconds")
+
+
+def _set_admin_cookies(resp, token, csrf):
+    max_age = ADMIN_SESSION_SECONDS
+    resp.set_cookie(
+        "admin_session", token, httponly=True, secure=COOKIE_SECURE,
+        samesite="Lax", max_age=max_age, path="/",
+    )
+    resp.set_cookie(
+        "admin_csrf", csrf, httponly=False, secure=COOKIE_SECURE,
+        samesite="Lax", max_age=max_age, path="/",
+    )
+
+
+def _clear_admin_cookies(resp):
+    resp.delete_cookie("admin_session", httponly=True, secure=COOKIE_SECURE, samesite="Lax", path="/")
+    resp.delete_cookie("admin_csrf", httponly=False, secure=COOKIE_SECURE, samesite="Lax", path="/")
 
 
 def _worker_token_expired(w):
@@ -1421,7 +1577,7 @@ def _send_email_async(subject, body):
 def _telegram_send_sync(chat_id, text):
     token = _telegram_token()
     if not token or not chat_id:
-        return
+        return False
     try:
         payload = json.dumps({"chat_id": str(chat_id), "text": text[:4000], "disable_web_page_preview": True}).encode("utf-8")
         req = urllib.request.Request(
@@ -1429,8 +1585,10 @@ def _telegram_send_sync(chat_id, text):
             data=payload, headers={"Content-Type": "application/json", "User-Agent": UA})
         with urllib.request.urlopen(req, timeout=20) as r:
             r.read()
+        return True
     except Exception as exc:
         print("telegram notification error:", exc)
+        return False
 
 
 def _telegram_async(chat_id, text):
@@ -1834,7 +1992,8 @@ def api_orders():
 
 @app.post("/api/admin/login")
 def api_admin_login():
-    bucket = "admin:" + _client_ip()
+    ip = _client_ip()
+    bucket = "admin:" + ip
     wait = _login_retry_after(bucket, LOGIN_FAIL_LIMIT, LOGIN_FAIL_WINDOW)
     if wait:
         resp = jsonify({"ok": False, "error": "Слишком много попыток входа. Попробуйте через " + str(wait) + " с."})
@@ -1847,32 +2006,125 @@ def api_admin_login():
         return jsonify({"ok": False, "error": "Вход администратора не настроен: задайте ADMIN_PASSWORD на сервере"}), 503
     if not _admin_password_ok(pw):
         _login_record(bucket)
+        _admin_audit("login_failed", "Неверный пароль", ip)
         return jsonify({"ok": False, "error": "Неверный пароль"}), 401
+    if not _telegram_token() or not _telegram_admin_chat():
+        _admin_audit("2fa_unavailable", "Telegram не настроен", ip)
+        return jsonify({"ok": False, "error": "Двухфакторная проверка недоступна: Telegram-бот не настроен"}), 503
+    code = f"{secrets.randbelow(1000000):06d}"
+    challenge = secrets.token_urlsafe(32)
+    salt = secrets.token_hex(16)
+    now = time.time()
+    with _admin_2fa_lock:
+        for key in [k for k, v in _admin_2fa_codes.items() if v.get("expires", 0) <= now]:
+            _admin_2fa_codes.pop(key, None)
+        _admin_2fa_codes[challenge] = {
+            "salt": salt,
+            "digest": _admin_code_digest(salt, code),
+            "expires": now + ADMIN_2FA_TTL,
+            "attempts": 0,
+            "ip": ip,
+        }
+    if not _admin_2fa_send_code(code, ip):
+        with _admin_2fa_lock:
+            _admin_2fa_codes.pop(challenge, None)
+        _admin_audit("2fa_send_failed", "Не удалось отправить код", ip)
+        return jsonify({"ok": False, "error": "Не удалось отправить код в Telegram. Попробуйте позже."}), 503
+    _admin_audit("2fa_code_sent", "Код отправлен в Telegram", ip)
+    return jsonify({"ok": True, "twofa_required": True, "challenge": challenge, "expires_in": ADMIN_2FA_TTL})
+
+
+@app.post("/api/admin/login/verify")
+def api_admin_login_verify():
+    ip = _client_ip()
+    bucket = "admin:" + ip
+    wait = _login_retry_after(bucket, LOGIN_FAIL_LIMIT, LOGIN_FAIL_WINDOW)
+    if wait:
+        resp = jsonify({"ok": False, "error": "Слишком много попыток входа. Попробуйте через " + str(wait) + " с."})
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(wait)
+        return resp
+    data = request.get_json(force=True, silent=True) or {}
+    challenge = str(data.get("challenge") or "").strip()
+    code = str(data.get("code") or "").strip()
+    if not challenge or not re.match(r"^\d{6}$", code):
+        _login_record(bucket)
+        _admin_audit("2fa_failed", "Неверный формат кода", ip)
+        return jsonify({"ok": False, "error": "Введите 6-значный код из Telegram"}), 401
+    now = time.time()
+    ok = False
+    reason = "bad"
+    with _admin_2fa_lock:
+        rec = _admin_2fa_codes.get(challenge)
+        if not rec or rec.get("expires", 0) <= now:
+            _admin_2fa_codes.pop(challenge, None)
+            reason = "expired"
+        elif rec.get("ip") != ip:
+            _admin_2fa_codes.pop(challenge, None)
+            reason = "ip"
+        elif int(rec.get("attempts", 0)) >= ADMIN_2FA_MAX_ATTEMPTS:
+            _admin_2fa_codes.pop(challenge, None)
+            reason = "expired"
+        else:
+            supplied_digest = _admin_code_digest(rec.get("salt"), code)
+            if secrets.compare_digest(str(rec.get("digest") or ""), supplied_digest):
+                _admin_2fa_codes.pop(challenge, None)
+                ok = True
+            else:
+                rec["attempts"] = int(rec.get("attempts", 0)) + 1
+                if rec["attempts"] >= ADMIN_2FA_MAX_ATTEMPTS:
+                    _admin_2fa_codes.pop(challenge, None)
+                    reason = "expired"
+    if not ok:
+        _login_record(bucket)
+        if reason == "expired":
+            msg = "Код истёк или попытки исчерпаны. Войдите заново."
+        elif reason == "ip":
+            msg = "Код запрошен с другого адреса. Войдите заново."
+        else:
+            msg = "Неверный код. Попробуйте ещё раз."
+        _admin_audit("2fa_failed", msg, ip)
+        return jsonify({"ok": False, "error": msg}), 401
+    token, csrf, expires_at = _admin_create_session()
     _login_clear(bucket)
-    token = secrets.token_urlsafe(24)
-    now = datetime.now()
-    db = get_db()
-    db.execute("DELETE FROM admin_sessions WHERE expires_at < ?", (now.isoformat(timespec="seconds"),))
-    db.execute("INSERT INTO admin_sessions (token, created_at, expires_at) VALUES (?,?,?)",
-               (token, now.isoformat(timespec="seconds"),
-                (now + timedelta(days=ADMIN_SESSION_DAYS)).isoformat(timespec="seconds")))
-    db.commit()
-    db.close()
-    resp = jsonify({"ok": True, "token": token})
-    resp.set_cookie("admin_session", token, httponly=True, secure=True, samesite="Lax", max_age=ADMIN_SESSION_DAYS * 86400)
+    _admin_audit("login_success", "Вход в админ-панель", ip)
+    _admin_notify_login(ip)
+    resp = jsonify({"ok": True, "expires_at": expires_at})
+    _set_admin_cookies(resp, token, csrf)
     return resp
 
 
 @app.post("/api/admin/logout")
 def api_admin_logout():
-    t = _admin_token()
-    if t:
+    session = _admin_session()
+    if session:
+        supplied = (request.headers.get("X-CSRF-Token") or "").strip()
+        stored = str(session["csrf_token"] or "")
+        if not supplied or not stored or not secrets.compare_digest(supplied, stored):
+            _admin_audit("csrf_failed", request.path)
+            return jsonify({"ok": False, "error": "Неверный CSRF-токен. Обновите страницу."}), 403
         db = get_db()
-        db.execute("DELETE FROM admin_sessions WHERE token=?", (t,))
+        db.execute("DELETE FROM admin_sessions WHERE token=?", (session["token"],))
         db.commit()
         db.close()
+        _admin_audit("logout", "Выход из админ-панели")
     resp = jsonify({"ok": True})
-    resp.delete_cookie("admin_session", httponly=True, secure=True, samesite="Lax")
+    _clear_admin_cookies(resp)
+    return resp
+
+
+@app.post("/api/admin/logout-all")
+def api_admin_logout_all():
+    g = _admin_guard()
+    if g:
+        return g
+    db = get_db()
+    db.execute("DELETE FROM admin_sessions")
+    db.commit()
+    db.close()
+    _admin_audit("logout_all", "Выход на всех устройствах")
+    resp = jsonify({"ok": True})
+    _clear_admin_cookies(resp)
     return resp
 
 
@@ -2173,6 +2425,19 @@ def api_admin_settings_get():
     g = _admin_guard()
     if g:
         return g
+    security_log = []
+    try:
+        db = get_db()
+        rows = db.execute(
+            "SELECT at, ip, event, detail FROM admin_security_log ORDER BY id DESC LIMIT 20"
+        ).fetchall()
+        db.close()
+        security_log = [
+            {"at": r["at"], "ip": r["ip"], "event": r["event"], "detail": r["detail"]}
+            for r in rows
+        ]
+    except Exception:
+        security_log = []
     return jsonify({
         "ok": True,
         "fees": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT, "fixed_ton": FIXED_FEE_TON},
@@ -2180,6 +2445,7 @@ def api_admin_settings_get():
         "requisites": {"sbp_phone": SBP_PHONE, "sbp_bank": SBP_BANK,
                        "sbp_recipient": SBP_RECIPIENT, "ton_wallet": TON_WALLET},
         "admin_password_env": bool(os.environ.get("ADMIN_PASSWORD")),
+        "admin_session_hours": ADMIN_SESSION_HOURS,
         "notify": {
             "email_configured": _email_configured(),
             "email_provider": _email_provider(),
@@ -2188,6 +2454,7 @@ def api_admin_settings_get():
             "telegram_configured": bool(TELEGRAM_BOT_TOKEN),
             "telegram_admin_linked": bool(_telegram_admin_chat()),
         },
+        "security_log": security_log,
     })
 
 
@@ -2417,7 +2684,6 @@ def api_health():
         "db": "postgres" if USE_PG else "sqlite",
         "db_state": db_state,
         "telegram_configured": bool(_telegram_token()),
-        "telegram_admin_chat_configured": bool(_telegram_admin_chat()),
         "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
     }
     return jsonify(payload), (200 if db_ok else 503)
@@ -2428,6 +2694,9 @@ _telegram_diag_cache = {"ts": 0.0, "data": None}
 
 @app.get("/api/health/telegram")
 def api_health_telegram():
+    g = _admin_guard()
+    if g:
+        return g
     now = time.time()
     cached = _telegram_diag_cache.get("data")
     if cached is not None and now - float(_telegram_diag_cache.get("ts") or 0) < 30:
@@ -2466,6 +2735,8 @@ def api_health_telegram():
 def spa_fallback(any_path):
     if any_path.startswith("api/"):
         return jsonify({"ok": False, "error": "not found"}), 404
+    if ADMIN_PANEL_SLUG != "admin" and any_path.strip("/").lower() == "admin":
+        return "Not Found", 404
     return send_from_directory(STATIC_DIR, "index.html")
 
 
