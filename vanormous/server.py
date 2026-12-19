@@ -171,8 +171,9 @@ EMAIL_FROM = (os.environ.get("EMAIL_FROM") or SMTP_FROM or "onboarding@resend.de
 ORDER_EMAIL_TO = (os.environ.get("ORDER_EMAIL_TO") or SMTP_USER).strip()
 TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+TELEGRAM_ADMIN_CHAT_IDS = (os.environ.get("TELEGRAM_ADMIN_CHAT_IDS") or "").strip()
 BOT_API_SECRET = (os.environ.get("BOT_API_SECRET") or "").strip()
-DEFAULT_TELEGRAM_ADMIN_CHAT_ID = "8465608113"
+DEFAULT_TELEGRAM_ADMIN_CHAT_IDS = ("8465608113", "8704905776")
 ADMIN_PANEL_SLUG = re.sub(
     r"[^a-zA-Z0-9_-]", "",
     (os.environ.get("ADMIN_PATH") or "vn-panel-4f7c9a").strip().strip("/"),
@@ -1164,8 +1165,7 @@ def _admin_code_digest(salt, code):
 
 
 def _admin_2fa_send_code(code, ip):
-    chat = _telegram_admin_chat()
-    if not chat or not _telegram_token():
+    if not _telegram_admin_chats() or not _telegram_token():
         return False
     text = (
         "🔐 Вход в админ-панель Vanormous\n\n"
@@ -1174,12 +1174,11 @@ def _admin_2fa_send_code(code, ip):
         "IP: " + str(ip) + "\n\n"
         "Если это не вы — смените пароль."
     )
-    return _telegram_send_sync(chat, text)
+    return _telegram_send_admins(text)
 
 
 def _admin_notify_login(ip):
-    chat = _telegram_admin_chat()
-    if not chat or not _telegram_token():
+    if not _telegram_admin_chats() or not _telegram_token():
         return
     ua = (request.headers.get("User-Agent") or "—")[:120]
     text = (
@@ -1189,7 +1188,7 @@ def _admin_notify_login(ip):
         "Устройство: " + ua + "\n\n"
         "Если это не вы — смените пароль."
     )
-    _telegram_send_sync(chat, text)
+    _telegram_send_admins(text)
 
 
 def _admin_create_session():
@@ -1197,11 +1196,16 @@ def _admin_create_session():
     csrf = secrets.token_urlsafe(32)
     now = datetime.now()
     expires = now + timedelta(seconds=ADMIN_SESSION_SECONDS)
+    now_iso = now.isoformat(timespec="seconds")
     db = get_db()
-    db.execute("DELETE FROM admin_sessions")
+    db.execute("DELETE FROM admin_sessions WHERE expires_at <= ?", (now_iso,))
     db.execute(
         "INSERT INTO admin_sessions (token, created_at, expires_at, csrf_token) VALUES (?,?,?,?)",
-        (token, now.isoformat(timespec="seconds"), expires.isoformat(timespec="seconds"), csrf),
+        (token, now_iso, expires.isoformat(timespec="seconds"), csrf),
+    )
+    db.execute(
+        "DELETE FROM admin_sessions WHERE token NOT IN "
+        "(SELECT token FROM admin_sessions ORDER BY created_at DESC LIMIT 20)"
     )
     db.commit()
     db.close()
@@ -1534,8 +1538,21 @@ def _telegram_token():
     return ""
 
 
+def _telegram_admin_chats():
+    raw = TELEGRAM_ADMIN_CHAT_IDS or ",".join(DEFAULT_TELEGRAM_ADMIN_CHAT_IDS)
+    if TELEGRAM_ADMIN_CHAT_ID:
+        raw = TELEGRAM_ADMIN_CHAT_ID + "," + raw
+    ids = []
+    for part in str(raw or "").split(","):
+        chat_id = part.strip()
+        if re.match(r"^-?\d{5,20}$", chat_id) and chat_id not in ids:
+            ids.append(chat_id)
+    return ids
+
+
 def _telegram_admin_chat():
-    return TELEGRAM_ADMIN_CHAT_ID or DEFAULT_TELEGRAM_ADMIN_CHAT_ID
+    ids = _telegram_admin_chats()
+    return ids[0] if ids else ""
 
 
 def _send_email_sync(subject, body):
@@ -1606,6 +1623,21 @@ def _telegram_async(chat_id, text):
     threading.Thread(target=_telegram_send_sync, args=(str(chat_id), text), daemon=True).start()
 
 
+def _telegram_send_admins(text):
+    if not _telegram_token():
+        return False
+    ok = False
+    for chat_id in _telegram_admin_chats():
+        if _telegram_send_sync(chat_id, text):
+            ok = True
+    return ok
+
+
+def _telegram_async_admins(text):
+    for chat_id in _telegram_admin_chats():
+        _telegram_async(chat_id, text)
+
+
 def _telegram_api_call(method, params=None):
     token = _telegram_token()
     if not token:
@@ -1663,15 +1695,14 @@ def _order_notify_text(o):
 def _notify_new_order(o, worker_chat_id=None):
     text = _order_notify_text(o)
     _send_email_async("Новый заказ " + str(o.get("public_id") or "") + " — Vanormous", text)
-    admin_chat = _telegram_admin_chat()
-    _telegram_async(admin_chat, "Новый заказ\n\n" + text)
+    _telegram_async_admins("Новый заказ\n\n" + text)
     if worker_chat_id:
         _telegram_async(worker_chat_id, "Вам новый заказ\n\n" + text)
 
 
 def _notify_payment_confirmed(o, worker_chat_id=None):
     text = _order_notify_text(o) + "\n\nСтатус: клиент подтвердил оплату."
-    _telegram_async(_telegram_admin_chat(), "Оплата подтверждена клиентом\n\n" + text)
+    _telegram_async_admins("Оплата подтверждена клиентом\n\n" + text)
     if worker_chat_id:
         _telegram_async(worker_chat_id, "Клиент подтвердил оплату\n\n" + text)
 
@@ -1682,7 +1713,7 @@ def _notify_worker_status(o, action, worker_name, note=""):
     if note:
         text += "\nПримечание: " + note
     text += "\n" + _order_notify_text(o)
-    _telegram_async(_telegram_admin_chat(), text)
+    _telegram_async_admins(text)
 
 
 def _worker_chat_id(db, worker_id):
@@ -1900,7 +1931,7 @@ def api_order_confirm():
 def api_bot_register_admin():
     return jsonify({
         "ok": False,
-        "error": "Назначение администратора выполняется только через переменную окружения TELEGRAM_ADMIN_CHAT_ID",
+        "error": "Назначение администратора выполняется только через переменные окружения TELEGRAM_ADMIN_CHAT_ID / TELEGRAM_ADMIN_CHAT_IDS",
     }), 403
 
 
@@ -2017,7 +2048,7 @@ def api_admin_login():
         _login_record(bucket)
         _admin_audit("login_failed", "Неверный пароль", ip)
         return jsonify({"ok": False, "error": "Неверный пароль"}), 401
-    if not _telegram_token() or not _telegram_admin_chat():
+    if not _telegram_token() or not _telegram_admin_chats():
         _admin_audit("2fa_unavailable", "Telegram не настроен", ip)
         return jsonify({"ok": False, "error": "Двухфакторная проверка недоступна: Telegram-бот не настроен"}), 503
     code = f"{secrets.randbelow(1000000):06d}"
@@ -2471,7 +2502,7 @@ def api_admin_settings_get():
             "email_to": ORDER_EMAIL_TO if _email_configured() else "",
             "email_from": EMAIL_FROM if _email_configured() else "",
             "telegram_configured": bool(TELEGRAM_BOT_TOKEN),
-            "telegram_admin_linked": bool(_telegram_admin_chat()),
+            "telegram_admin_linked": bool(_telegram_admin_chats()),
         },
         "security_log": security_log,
     })
@@ -2721,14 +2752,16 @@ def api_health_telegram():
     if cached is not None and now - float(_telegram_diag_cache.get("ts") or 0) < 30:
         return jsonify(cached)
     token_ok = bool(_telegram_token())
-    chat_id = _telegram_admin_chat()
+    admin_chats = _telegram_admin_chats()
     out = {
         "token_configured": token_ok,
-        "admin_chat_configured": bool(chat_id),
-        "admin_chat_source": "env" if TELEGRAM_ADMIN_CHAT_ID else "default",
-        "admin_chat_tail": str(chat_id)[-4:] if chat_id else "",
+        "admin_chat_configured": bool(admin_chats),
+        "admin_chat_source": "env" if (TELEGRAM_ADMIN_CHAT_ID or TELEGRAM_ADMIN_CHAT_IDS) else "default",
+        "admin_chats_count": len(admin_chats),
+        "admin_chat_tail": str(admin_chats[0])[-4:] if admin_chats else "",
         "token_valid": False,
         "admin_chat_reachable": False,
+        "admin_chats": [],
     }
     if token_ok:
         me, merr = _telegram_api_call("getMe")
@@ -2737,13 +2770,21 @@ def api_health_telegram():
             out["bot_username"] = me.get("username") or ""
         elif merr:
             out["bot_error"] = merr
-    if token_ok and chat_id:
-        chat, cerr = _telegram_api_call("getChat", {"chat_id": chat_id})
-        out["admin_chat_reachable"] = bool(chat)
-        if chat:
-            out["admin_chat_type"] = chat.get("type") or ""
-        elif cerr:
-            out["chat_error"] = cerr
+    if token_ok and admin_chats:
+        all_ok = True
+        for chat_id in admin_chats:
+            chat, cerr = _telegram_api_call("getChat", {"chat_id": chat_id})
+            item = {"tail": str(chat_id)[-4:], "reachable": bool(chat)}
+            if chat:
+                item["type"] = chat.get("type") or ""
+                if not out.get("admin_chat_type"):
+                    out["admin_chat_type"] = chat.get("type") or ""
+            else:
+                all_ok = False
+                if cerr:
+                    item["error"] = cerr
+            out["admin_chats"].append(item)
+        out["admin_chat_reachable"] = all_ok
     out["ok"] = bool(out.get("token_valid") and out.get("admin_chat_reachable"))
     _telegram_diag_cache["ts"] = now
     _telegram_diag_cache["data"] = out
@@ -2790,7 +2831,7 @@ def _telegram_poll_loop():
                 if text.startswith("/start"):
                     payload = text[len("/start"):].strip()
                     if payload.lower() in ("admin", "админ"):
-                        _telegram_send_sync(chat, "Назначение администратора через бота отключено. Администратор задаётся только переменной окружения TELEGRAM_ADMIN_CHAT_ID на сервере.")
+                        _telegram_send_sync(chat, "Назначение администратора через бота отключено. Администраторы задаются только переменными окружения TELEGRAM_ADMIN_CHAT_ID / TELEGRAM_ADMIN_CHAT_IDS на сервере.")
                     elif payload:
                         db = get_db()
                         w = db.execute("SELECT * FROM workers WHERE token=?", (payload,)).fetchone()

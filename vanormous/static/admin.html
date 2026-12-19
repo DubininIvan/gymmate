@@ -994,7 +994,7 @@ async function loadSettings(){
               ? ('бот подключён' + (n.telegram_admin_linked ? ' · админ задан' : ' · админ не настроен (задайте TELEGRAM_ADMIN_CHAT_ID на сервере)'))
               : 'не настроен') + '</div>' +
         '</div>' +
-        '<div class="muted small">Почта: на бесплатном Render SMTP-порты закрыты, поэтому используйте Resend — переменные RESEND_API_KEY, ORDER_EMAIL_TO (почта, на которую зарегистрирован Resend), EMAIL_FROM=onboarding@resend.dev; для платного Render/локально работает SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ORDER_EMAIL_TO. Telegram: переменная TELEGRAM_BOT_TOKEN; администратор задаётся только переменной окружения TELEGRAM_ADMIN_CHAT_ID на сервере (узнать свой chat_id можно командой /chatid боту). Работник подключается командой «/start <его токен>».</div>' +
+        '<div class="muted small">Почта: на бесплатном Render SMTP-порты закрыты, поэтому используйте Resend — переменные RESEND_API_KEY, ORDER_EMAIL_TO (почта, на которую зарегистрирован Resend), EMAIL_FROM=onboarding@resend.dev; для платного Render/локально работает SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ORDER_EMAIL_TO. Telegram: переменная TELEGRAM_BOT_TOKEN; администраторы задаются переменными окружения TELEGRAM_ADMIN_CHAT_ID / TELEGRAM_ADMIN_CHAT_IDS на сервере (узнать свой chat_id можно командой /chatid боту). Работник подключается командой «/start <его токен>».</div>' +
       '</div>' +
       '<div class="panel"><h3>Журнал входов</h3>' +
         (logRows ? '<div class="tbl-wrap"><table><thead><tr><th>Время</th><th>Событие</th><th>Подробности</th><th>IP</th></tr></thead><tbody>' + logRows + '</tbody></table></div>' : '<div class="muted small">Пока нет записей.</div>') +
