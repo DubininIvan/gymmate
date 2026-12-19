@@ -1370,7 +1370,7 @@ def _telegram_token():
 
 
 def _telegram_admin_chat():
-    return TELEGRAM_ADMIN_CHAT_ID or DEFAULT_TELEGRAM_ADMIN_CHAT_ID or (get_setting("telegram_admin_chat_id", "") or "")
+    return TELEGRAM_ADMIN_CHAT_ID or DEFAULT_TELEGRAM_ADMIN_CHAT_ID
 
 
 def _send_email_sync(subject, body):
@@ -1731,17 +1731,10 @@ def api_order_confirm():
 
 @app.post("/api/bot/register-admin")
 def api_bot_register_admin():
-    if not (BOT_API_SECRET or TELEGRAM_BOT_TOKEN):
-        return jsonify({"ok": False, "error": "Приём заказов из бота не настроен"}), 503
-    supplied = (request.headers.get("X-Bot-Secret") or "").strip()
-    if not _bot_secret_ok(supplied):
-        return jsonify({"ok": False, "error": "Неавторизованный запрос"}), 401
-    data = request.get_json(force=True, silent=True) or {}
-    chat_id = str(data.get("chat_id") or "").strip()
-    if not re.match(r"^-?\d{5,20}$", chat_id):
-        return jsonify({"ok": False, "error": "Неверный chat_id"}), 400
-    set_setting("telegram_admin_chat_id", chat_id)
-    return jsonify({"ok": True})
+    return jsonify({
+        "ok": False,
+        "error": "Назначение администратора выполняется только через переменную окружения TELEGRAM_ADMIN_CHAT_ID",
+    }), 403
 
 
 @app.post("/api/bot/order")
@@ -2444,7 +2437,7 @@ def api_health_telegram():
     out = {
         "token_configured": token_ok,
         "admin_chat_configured": bool(chat_id),
-        "admin_chat_source": "env" if TELEGRAM_ADMIN_CHAT_ID else ("default" if DEFAULT_TELEGRAM_ADMIN_CHAT_ID else "setting"),
+        "admin_chat_source": "env" if TELEGRAM_ADMIN_CHAT_ID else "default",
         "admin_chat_tail": str(chat_id)[-4:] if chat_id else "",
         "token_valid": False,
         "admin_chat_reachable": False,
@@ -2507,8 +2500,7 @@ def _telegram_poll_loop():
                 if text.startswith("/start"):
                     payload = text[len("/start"):].strip()
                     if payload.lower() in ("admin", "админ"):
-                        set_setting("telegram_admin_chat_id", str(chat))
-                        _telegram_send_sync(chat, "Готово! Вы подключены как администратор — сюда будут приходить все новые заказы.")
+                        _telegram_send_sync(chat, "Назначение администратора через бота отключено. Администратор задаётся только переменной окружения TELEGRAM_ADMIN_CHAT_ID на сервере.")
                     elif payload:
                         db = get_db()
                         w = db.execute("SELECT * FROM workers WHERE token=?", (payload,)).fetchone()
@@ -2521,7 +2513,7 @@ def _telegram_poll_loop():
                             db.close()
                             _telegram_send_sync(chat, "Токен не найден. Проверьте токен в кабинете работника.")
                     else:
-                        _telegram_send_sync(chat, "Отправьте: /start <ваш токен> (работник) или /start admin (администратор).")
+                        _telegram_send_sync(chat, "Отправьте: /start <ваш токен> (работник).")
                 elif text.startswith("/chatid"):
                     _telegram_send_sync(chat, "Ваш chat_id: " + str(chat))
         except Exception:

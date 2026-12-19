@@ -961,10 +961,10 @@ async function loadSettings(){
             (n.email_configured ? ('включён → ' + esc(n.email_to)) : 'не настроен') + '</div>' +
           '<div class="k">Telegram-бот</div><div class="v">' +
             (n.telegram_configured
-              ? ('бот подключён' + (n.telegram_admin_linked ? ' · админ привязан' : ' · админ ещё не привязан (отправьте боту /start admin)'))
+              ? ('бот подключён' + (n.telegram_admin_linked ? ' · админ задан' : ' · админ не настроен (задайте TELEGRAM_ADMIN_CHAT_ID на сервере)'))
               : 'не настроен') + '</div>' +
         '</div>' +
-        '<div class="muted small">Почта: на бесплатном Render SMTP-порты закрыты, поэтому используйте Resend — переменные RESEND_API_KEY, ORDER_EMAIL_TO (почта, на которую зарегистрирован Resend), EMAIL_FROM=onboarding@resend.dev; для платного Render/локально работает SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ORDER_EMAIL_TO. Telegram: переменная TELEGRAM_BOT_TOKEN; после запуска админ отправляет боту «/start admin», работник — «/start <его токен>».</div>' +
+        '<div class="muted small">Почта: на бесплатном Render SMTP-порты закрыты, поэтому используйте Resend — переменные RESEND_API_KEY, ORDER_EMAIL_TO (почта, на которую зарегистрирован Resend), EMAIL_FROM=onboarding@resend.dev; для платного Render/локально работает SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ORDER_EMAIL_TO. Telegram: переменная TELEGRAM_BOT_TOKEN; администратор задаётся только переменной окружения TELEGRAM_ADMIN_CHAT_ID на сервере (узнать свой chat_id можно командой /chatid боту). Работник подключается командой «/start <его токен>».</div>' +
       '</div>' +
       '<div class="panel"><h3>Страницы</h3>' +
         '<div class="kv">' +
