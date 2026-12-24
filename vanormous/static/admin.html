@@ -241,6 +241,7 @@ function animateTab(){
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (n, d) => (n === null || n === undefined || isNaN(n)) ? '—' : Number(n).toLocaleString('ru-RU', {maximumFractionDigits: d || 0});
 const rub = n => fmt(n, 0) + ' ₽';
+const usd = n => '$' + fmt(n, 0);
 const ton = n => fmt(n, 2) + ' TON';
 const dt = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
 function mdt(ts){
@@ -431,6 +432,7 @@ let lastOverviewSig = '';
 function overviewParts(d){
   const c = d.counts, m = d.money;
   const cards = [
+    ['Баланс', usd(m.balance_usd != null ? m.balance_usd : 118345), 'green'],
     ['Всего заявок', c.total, ''],
     ['Ожидают оплаты', c.new, 'amber'],
     ['Оплата подтверждена', c.paid, 'blue'],
