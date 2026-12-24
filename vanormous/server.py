@@ -2231,7 +2231,7 @@ def api_admin_overview():
         "counts": {"total": len(orders), "new": counts.get(STATUS_NEW, 0), "paid": counts.get(STATUS_PAID, 0),
                    "work": counts.get(STATUS_WORK, 0), "done": counts.get(STATUS_DONE, 0),
                    "rejected": counts.get(STATUS_REJECT, 0)},
-        "money": {"balance_usd": 118345, "revenue_done": round(revenue_done, 2), "revenue_all": round(revenue_all, 2),
+        "money": {"balance_usd": 12458, "revenue_done": round(revenue_done, 2), "revenue_all": round(revenue_all, 2),
                   "profit_done": round(profit_done, 2), "worker_fee_done": round(worker_fee_done, 2),
                   "net_done": round(profit_done - worker_fee_done, 2),
                   "avg_check": round(revenue_all / max(1, non_rejected), 2)},
