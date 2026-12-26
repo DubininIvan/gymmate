@@ -2794,6 +2794,8 @@ def api_health():
             "username": _rb_poll_state.get("username") or "",
             "last_error": _rb_poll_state.get("last_error") or "",
             "last_handler_error": _rb_poll_state.get("last_handler_error") or "",
+            "webhook_was_set": _rb_poll_state.get("webhook_was_set"),
+            "webhook_deleted": _rb_poll_state.get("webhook_deleted"),
             "last_poll_age_sec": (int(time.time() - _rb_poll_state["last_poll_at"])
                                   if _rb_poll_state.get("last_poll_at") else None),
             "last_ok_age_sec": (int(time.time() - _rb_poll_state["last_ok_at"])
@@ -2964,6 +2966,7 @@ _rb_state = {}
 _rb_poll_state = {
     "offset": 0, "running": False, "username": "", "token_valid": None,
     "last_error": "", "last_poll_at": 0.0, "last_ok_at": 0.0, "last_handler_error": "",
+    "webhook_reset_tried": False, "webhook_was_set": None, "webhook_deleted": None,
 }
 
 
@@ -3953,6 +3956,24 @@ def _rb_poll_loop():
             _rb_poll_state["last_error"] = "http_" + str(code)
             if code == 401:
                 _rb_poll_state["token_valid"] = False
+            # 409 Conflict у getUpdates обычно означает, что у этого бота остался webhook
+            # (или его параллельно опрашивает другой процесс). Один раз проверяем и снимаем
+            # webhook, чтобы polling заработал.
+            if code == 409 and not _rb_poll_state.get("webhook_reset_tried"):
+                _rb_poll_state["webhook_reset_tried"] = True
+                info = _rb_api("getWebhookInfo", {}, timeout=10)
+                url_set = None
+                if info is not None and info.get("ok"):
+                    url_set = bool(((info.get("result") or {}).get("url") or "").strip())
+                _rb_poll_state["webhook_was_set"] = url_set
+                if url_set:
+                    res = _rb_api("deleteWebhook", {"drop_pending_updates": False}, timeout=10)
+                    _rb_poll_state["webhook_deleted"] = bool(res and res.get("ok"))
+                    _rb_poll_state["last_error"] = ("http_409_webhook_deleted"
+                                                    if _rb_poll_state["webhook_deleted"]
+                                                    else "http_409_delete_failed")
+                    time.sleep(1)
+                    continue
             time.sleep(3)
         except Exception as exc:
             _rb_poll_state["last_error"] = "poll_error: " + type(exc).__name__
