@@ -2787,6 +2787,18 @@ def api_health():
         "telegram_configured": bool(_telegram_token()),
         "requests_bot_configured": bool(REQUESTS_BOT_TOKEN),
         "requests_bot_polling": bool(_rb_poll_state.get("running")),
+        "requests_bot": {
+            "configured": bool(REQUESTS_BOT_TOKEN),
+            "polling": bool(_rb_poll_state.get("running")),
+            "token_valid": _rb_poll_state.get("token_valid"),
+            "username": _rb_poll_state.get("username") or "",
+            "last_error": _rb_poll_state.get("last_error") or "",
+            "last_handler_error": _rb_poll_state.get("last_handler_error") or "",
+            "last_poll_age_sec": (int(time.time() - _rb_poll_state["last_poll_at"])
+                                  if _rb_poll_state.get("last_poll_at") else None),
+            "last_ok_age_sec": (int(time.time() - _rb_poll_state["last_ok_at"])
+                                if _rb_poll_state.get("last_ok_at") else None),
+        },
         "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
     }
     return jsonify(payload), (200 if db_ok else 503)
@@ -2949,7 +2961,10 @@ CR_PRIO_SHORT = {"urgent": "🔥", "wait": "⏳", "idea": "💡"}
 CR_STATUS_SHORT = {"new": "🆕 новая", "work": "🔧 в работе", "done": "✅ сделано", "rejected": "❌ отклонено"}
 
 _rb_state = {}
-_rb_poll_state = {"offset": 0, "running": False, "username": ""}
+_rb_poll_state = {
+    "offset": 0, "running": False, "username": "", "token_valid": None,
+    "last_error": "", "last_poll_at": 0.0, "last_ok_at": 0.0, "last_handler_error": "",
+}
 
 
 def _rb_now_iso():
@@ -3890,6 +3905,20 @@ def _rb_handle_update(upd):
 
 def _rb_poll_loop():
     _rb_poll_state["running"] = True
+    # Однократная проверка токена через getMe (без изменения webhook и других настроек бота)
+    try:
+        me = _rb_api("getMe", {}, timeout=10)
+        if me is not None:
+            if me.get("ok"):
+                _rb_poll_state["token_valid"] = True
+                uname = str((me.get("result") or {}).get("username") or "")
+                if uname:
+                    _rb_poll_state["username"] = uname
+            else:
+                _rb_poll_state["token_valid"] = False
+                _rb_poll_state["last_error"] = "token_invalid"
+    except Exception:
+        pass
     while True:
         try:
             token = REQUESTS_BOT_TOKEN
@@ -3898,14 +3927,18 @@ def _rb_poll_loop():
                 time.sleep(10)
                 continue
             _rb_poll_state["running"] = True
+            _rb_poll_state["last_poll_at"] = time.time()
             url = ("https://api.telegram.org/bot" + token +
                    "/getUpdates?timeout=25&offset=" + str(_rb_poll_state["offset"]))
             req = urllib.request.Request(url, headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=40) as r:
                 j = json.loads(r.read().decode("utf-8", "replace"))
             if not j.get("ok"):
+                _rb_poll_state["last_error"] = "api: " + str(j.get("description") or "not ok")[:120]
                 time.sleep(3)
                 continue
+            _rb_poll_state["last_ok_at"] = time.time()
+            _rb_poll_state["last_error"] = ""
             for upd in j.get("result") or []:
                 try:
                     _rb_poll_state["offset"] = int(upd.get("update_id") or 0) + 1
@@ -3913,9 +3946,16 @@ def _rb_poll_loop():
                     pass
                 try:
                     _rb_handle_update(upd)
-                except Exception:
-                    pass
-        except Exception:
+                except Exception as exc:
+                    _rb_poll_state["last_handler_error"] = type(exc).__name__
+        except urllib.error.HTTPError as exc:
+            code = getattr(exc, "code", 0)
+            _rb_poll_state["last_error"] = "http_" + str(code)
+            if code == 401:
+                _rb_poll_state["token_valid"] = False
+            time.sleep(3)
+        except Exception as exc:
+            _rb_poll_state["last_error"] = "poll_error: " + type(exc).__name__
             time.sleep(3)
 
 
