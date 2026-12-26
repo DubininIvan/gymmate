@@ -180,6 +180,16 @@ ADMIN_PANEL_SLUG = re.sub(
 ) or "vn-panel-4f7c9a"
 COOKIE_SECURE = (os.environ.get("COOKIE_SECURE") or "1").strip().lower() not in ("0", "false", "no")
 
+# Бот заявок на изменения (отдельный Telegram-бот: друг присылает заявки, Иван получает уведомления)
+REQUESTS_BOT_TOKEN = (os.environ.get("REQUESTS_BOT_TOKEN") or "").strip()
+REQUESTS_BOT_ADMIN_CHAT_ID = (
+    os.environ.get("REQUESTS_BOT_ADMIN_CHAT_ID")
+    or os.environ.get("TELEGRAM_ADMIN_CHAT_ID")
+    or ""
+).strip()
+if REQUESTS_BOT_ADMIN_CHAT_ID and not re.match(r"^-?\d{5,20}$", REQUESTS_BOT_ADMIN_CHAT_ID):
+    REQUESTS_BOT_ADMIN_CHAT_ID = ""
+
 app = Flask(__name__, static_folder=None)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800
 
@@ -996,6 +1006,47 @@ def init_db():
             expires_ts REAL,
             attempts INTEGER DEFAULT 0,
             ip TEXT,
+            created_at TEXT
+        )
+    """)
+    # Бот заявок на изменения
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS cr_friends (
+            chat_id TEXT PRIMARY KEY,
+            name TEXT,
+            username TEXT,
+            active INTEGER DEFAULT 1,
+            created_at TEXT
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS cr_invites (
+            code TEXT PRIMARY KEY,
+            created_at TEXT,
+            expires_at TEXT,
+            used_by TEXT,
+            used_at TEXT
+        )
+    """)
+    db.execute(f"""
+        CREATE TABLE IF NOT EXISTS cr_requests (
+            id {pk},
+            chat_id TEXT,
+            author_name TEXT,
+            area TEXT,
+            priority TEXT,
+            text TEXT,
+            status TEXT DEFAULT 'new',
+            created_at TEXT,
+            updated_at TEXT
+        )
+    """)
+    db.execute(f"""
+        CREATE TABLE IF NOT EXISTS cr_comments (
+            id {pk},
+            request_id INTEGER,
+            author TEXT,
+            text TEXT,
             created_at TEXT
         )
     """)
@@ -2734,6 +2785,8 @@ def api_health():
         "db": "postgres" if USE_PG else "sqlite",
         "db_state": db_state,
         "telegram_configured": bool(_telegram_token()),
+        "requests_bot_configured": bool(REQUESTS_BOT_TOKEN),
+        "requests_bot_polling": bool(_rb_poll_state.get("running")),
         "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
     }
     return jsonify(payload), (200 if db_ok else 503)
@@ -2851,10 +2904,1027 @@ def _telegram_poll_loop():
             time.sleep(3)
 
 
+# ================== БОТ ЗАЯВОК НА ИЗМЕНЕНИЯ ==================
+# Отдельный Telegram-бот (@BotFather) для заявок от друга.
+# Переменные окружения: REQUESTS_BOT_TOKEN (обязательно), REQUESTS_BOT_ADMIN_CHAT_ID (chat_id Ивана;
+# если не задан — первый chat_id из настроек администраторов сайта).
+# Друг подключается одноразовым кодом приглашения (/invite у Ивана в этом боте).
+
+CR_PAGE_SIZE = 8
+CR_INVITE_DAYS = 7
+
+CR_AREAS = [
+    ("site", "🌐 Основной сайт"),
+    ("admin", "🛠 Админка"),
+    ("token", "🔑 Кабинет токена"),
+    ("bot_main", "🤖 Бот @TheVanormousBot"),
+    ("bot_orders", "🔔 Бот @vanormous_orders_bot"),
+]
+CR_PRIORITIES = [
+    ("urgent", "🔥 Срочно"),
+    ("wait", "⏳ Может подождать"),
+    ("idea", "💡 Идея"),
+]
+CR_STATUSES = [
+    ("new", "🆕 Новая"),
+    ("work", "🔧 В работе"),
+    ("done", "✅ Сделано"),
+    ("rejected", "❌ Отклонено"),
+]
+CR_FILTERS = [
+    ("new", "🆕 Новые"),
+    ("work", "🔧 В работе"),
+    ("done", "✅ Сделано"),
+    ("rejected", "❌ Отклонено"),
+    ("all", "📋 Все"),
+]
+CR_AREA_LABELS = dict(CR_AREAS)
+CR_PRIO_LABELS = dict(CR_PRIORITIES)
+CR_STATUS_LABELS = dict(CR_STATUSES)
+CR_AREA_SHORT = {
+    "site": "Сайт", "admin": "Админка", "token": "Токен",
+    "bot_main": "@TheVanormousBot", "bot_orders": "@vanormous_orders_bot",
+}
+CR_PRIO_SHORT = {"urgent": "🔥", "wait": "⏳", "idea": "💡"}
+CR_STATUS_SHORT = {"new": "🆕 новая", "work": "🔧 в работе", "done": "✅ сделано", "rejected": "❌ отклонено"}
+
+_rb_state = {}
+_rb_poll_state = {"offset": 0, "running": False, "username": ""}
+
+
+def _rb_now_iso():
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+def _rb_now_utc():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _cr_short_date(value):
+    ts = _parse_ts(value)
+    if not ts:
+        return "—"
+    return (datetime.fromtimestamp(ts, timezone.utc) + timedelta(hours=3)).strftime("%d.%m")
+
+
+def _rb_admin_chat_id():
+    if REQUESTS_BOT_ADMIN_CHAT_ID:
+        return REQUESTS_BOT_ADMIN_CHAT_ID
+    ids = _telegram_admin_chats()
+    return ids[0] if ids else ""
+
+
+def _rb_is_admin(chat_id):
+    adm = _rb_admin_chat_id()
+    return bool(adm) and str(chat_id) == str(adm)
+
+
+def _rb_user_name(user):
+    user = user or {}
+    name = ((user.get("first_name") or "") + " " + (user.get("last_name") or "")).strip()
+    if not name:
+        name = user.get("username") or str(user.get("id") or "—")
+    return name[:120]
+
+
+def _rb_api(method, payload=None, timeout=20):
+    token = REQUESTS_BOT_TOKEN
+    if not token:
+        return None
+    try:
+        data = json.dumps(payload or {}, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.telegram.org/bot" + token + "/" + method,
+            data=data,
+            headers={"Content-Type": "application/json", "User-Agent": UA},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as exc:
+        try:
+            return json.loads(exc.read().decode("utf-8", "replace"))
+        except Exception:
+            return None
+    except Exception:
+        return None
+
+
+def _rb_send(chat_id, text, reply_markup=None):
+    if not REQUESTS_BOT_TOKEN or not chat_id:
+        return None
+    payload = {"chat_id": str(chat_id), "text": str(text)[:4096], "disable_web_page_preview": True}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    res = _rb_api("sendMessage", payload)
+    if res and res.get("ok"):
+        return res.get("result") or {}
+    return None
+
+
+def _rb_edit(chat_id, message_id, text, reply_markup=None):
+    if not REQUESTS_BOT_TOKEN or not chat_id or not message_id:
+        return False
+    payload = {
+        "chat_id": str(chat_id),
+        "message_id": message_id,
+        "text": str(text)[:4096],
+        "disable_web_page_preview": True,
+        "reply_markup": reply_markup or {"inline_keyboard": []},
+    }
+    res = _rb_api("editMessageText", payload)
+    return bool(res and res.get("ok"))
+
+
+def _rb_panel(chat_id, message_id, text, reply_markup=None):
+    if message_id and _rb_edit(chat_id, message_id, text, reply_markup):
+        return
+    _rb_send(chat_id, text, reply_markup)
+
+
+def _rb_answer(cb_id, text=""):
+    if not cb_id or not REQUESTS_BOT_TOKEN:
+        return
+    _rb_api("answerCallbackQuery", {"callback_query_id": str(cb_id), "text": str(text)[:200] or " "})
+
+
+def _rb_bot_username():
+    if _rb_poll_state.get("username"):
+        return _rb_poll_state["username"]
+    res = _rb_api("getMe", {})
+    if res and res.get("ok"):
+        uname = str((res.get("result") or {}).get("username") or "")
+        if uname:
+            _rb_poll_state["username"] = uname
+            return uname
+    return ""
+
+
+def _rb_friend_row(chat_id):
+    db = get_db()
+    row = db.execute("SELECT * FROM cr_friends WHERE chat_id=?", (str(chat_id),)).fetchone()
+    db.close()
+    return row
+
+
+def _rb_friend_active(chat_id):
+    row = _rb_friend_row(chat_id)
+    if row and int(row["active"] or 0):
+        return row
+    return None
+
+
+def _rb_load_request(rid):
+    db = get_db()
+    row = db.execute("SELECT * FROM cr_requests WHERE id=?", (rid,)).fetchone()
+    db.close()
+    return row
+
+
+def _rb_comments(rid):
+    db = get_db()
+    rows = db.execute("SELECT * FROM cr_comments WHERE request_id=? ORDER BY id ASC", (rid,)).fetchall()
+    db.close()
+    return rows
+
+
+def _rb_admin_notify_chat(chat_id, text, reply_markup=None):
+    """Уведомление Ивану в новом боте (только его chat_id)."""
+    adm = _rb_admin_chat_id()
+    if not adm or str(adm) != str(chat_id):
+        return None
+    return _rb_send(adm, text, reply_markup)
+
+
+# ---------- клавиатуры ----------
+
+def _rb_friend_menu_kb():
+    return {"inline_keyboard": [
+        [{"text": "➕ Новая задача", "callback_data": "cr:new"}],
+        [{"text": "📋 Мои заявки", "callback_data": "cr:my:0"}],
+    ]}
+
+
+def _rb_cancel_kb(cb="cr:cancel"):
+    return {"inline_keyboard": [[{"text": "✖️ Отмена", "callback_data": cb}]]}
+
+
+def _rb_areas_kb():
+    rows = [[{"text": label, "callback_data": "cr:area:" + key}] for key, label in CR_AREAS]
+    rows.append([{"text": "✖️ Отмена", "callback_data": "cr:cancel"}])
+    return {"inline_keyboard": rows}
+
+
+def _rb_prio_kb():
+    rows = [[{"text": label, "callback_data": "cr:prio:" + key}] for key, label in CR_PRIORITIES]
+    rows.append([{"text": "⬅️ Назад", "callback_data": "cr:new"},
+                 {"text": "✖️ Отмена", "callback_data": "cr:cancel"}])
+    return {"inline_keyboard": rows}
+
+
+def _rb_confirm_kb():
+    return {"inline_keyboard": [
+        [{"text": "✅ Отправить", "callback_data": "cr:send"},
+         {"text": "✏️ Изменить", "callback_data": "cr:edit"}],
+        [{"text": "✖️ Отмена", "callback_data": "cr:cancel"}],
+    ]}
+
+
+def _rb_admin_menu_view():
+    db = get_db()
+    counts = {}
+    for key in ("new", "work", "done", "rejected", "all"):
+        if key == "all":
+            row = db.execute("SELECT COUNT(*) AS n FROM cr_requests").fetchone()
+        else:
+            row = db.execute("SELECT COUNT(*) AS n FROM cr_requests WHERE status=?", (key,)).fetchone()
+        counts[key] = int(row["n"] or 0) if row else 0
+    db.close()
+    text = ("🛠 Панель заявок на изменения\n\n"
+            "🆕 Новые: " + str(counts["new"]) + "\n"
+            "🔧 В работе: " + str(counts["work"]) + "\n"
+            "✅ Сделано: " + str(counts["done"]) + "\n"
+            "❌ Отклонено: " + str(counts["rejected"]) + "\n\n"
+            "Выберите раздел:")
+    kb = {"inline_keyboard": [
+        [{"text": "🆕 Новые (" + str(counts["new"]) + ")", "callback_data": "cra:list:new:0"},
+         {"text": "🔧 В работе (" + str(counts["work"]) + ")", "callback_data": "cra:list:work:0"}],
+        [{"text": "📋 Все заявки (" + str(counts["all"]) + ")", "callback_data": "cra:list:all:0"}],
+        [{"text": "🔑 Создать код приглашения", "callback_data": "cra:inv"}],
+        [{"text": "👥 Друзья", "callback_data": "cra:friends:0"}],
+    ]}
+    return text, kb
+
+
+def _rb_admin_list_view(flt, page):
+    if flt not in ("new", "work", "done", "rejected", "all"):
+        flt = "all"
+    try:
+        page = max(0, int(page))
+    except Exception:
+        page = 0
+    where = "" if flt == "all" else " WHERE status=?"
+    params = () if flt == "all" else (flt,)
+    db = get_db()
+    row = db.execute("SELECT COUNT(*) AS n FROM cr_requests" + where, params).fetchone()
+    total = int(row["n"] or 0) if row else 0
+    pages = max(1, (total + CR_PAGE_SIZE - 1) // CR_PAGE_SIZE)
+    if page > pages - 1:
+        page = pages - 1
+    order = ("CASE WHEN priority='urgent' THEN 0 ELSE 1 END, id DESC"
+             if flt in ("new", "work", "all") else "id DESC")
+    rows = db.execute("SELECT * FROM cr_requests" + where + " ORDER BY " + order + " LIMIT ? OFFSET ?",
+                      params + (CR_PAGE_SIZE, page * CR_PAGE_SIZE)).fetchall()
+    db.close()
+    flt_label = dict(CR_FILTERS).get(flt, "Все")
+    text = ("Заявки — " + flt_label + " (всего " + str(total) + ", стр. " +
+            str(page + 1) + "/" + str(pages) + ")")
+    kb_rows = []
+    if not rows:
+        text += "\n\nЗаявок пока нет."
+    else:
+        text += "\nНажмите на заявку, чтобы открыть."
+        for r in rows:
+            label = ("#" + str(r["id"]) + " " + CR_PRIO_SHORT.get(r["priority"], "") + " " +
+                     CR_AREA_SHORT.get(r["area"], str(r["area"])) + " · " +
+                     CR_STATUS_SHORT.get(r["status"], str(r["status"])) + " · " +
+                     _cr_short_date(r["created_at"]) + " · " + str(r["author_name"] or "")[:18])
+            kb_rows.append([{"text": label, "callback_data": "cra:v:" + str(r["id"])}])
+    nav = []
+    if page > 0:
+        nav.append({"text": "⬅️ Назад", "callback_data": "cra:list:" + flt + ":" + str(page - 1)})
+    if page + 1 < pages:
+        nav.append({"text": "Вперёд ➡️", "callback_data": "cra:list:" + flt + ":" + str(page + 1)})
+    if nav:
+        kb_rows.append(nav)
+    kb_rows.append([{"text": "🏠 Меню", "callback_data": "cra:menu"}])
+    return text[:4096], {"inline_keyboard": kb_rows}
+
+
+def _rb_friend_list_view(chat_id, page):
+    try:
+        page = max(0, int(page))
+    except Exception:
+        page = 0
+    db = get_db()
+    row = db.execute("SELECT COUNT(*) AS n FROM cr_requests WHERE chat_id=?", (str(chat_id),)).fetchone()
+    total = int(row["n"] or 0) if row else 0
+    pages = max(1, (total + CR_PAGE_SIZE - 1) // CR_PAGE_SIZE)
+    if page > pages - 1:
+        page = pages - 1
+    rows = db.execute("SELECT * FROM cr_requests WHERE chat_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                      (str(chat_id), CR_PAGE_SIZE, page * CR_PAGE_SIZE)).fetchall()
+    db.close()
+    text = ("📋 Ваши заявки (всего " + str(total) + ", стр. " + str(page + 1) + "/" + str(pages) + ")")
+    kb_rows = []
+    if not rows:
+        text += "\n\nЗаявок пока нет. Нажмите «➕ Новая задача», чтобы отправить первую."
+    for r in rows:
+        label = ("#" + str(r["id"]) + " · " + CR_AREA_SHORT.get(r["area"], str(r["area"])) + " · " +
+                 CR_STATUS_SHORT.get(r["status"], str(r["status"])) + " · " +
+                 _cr_short_date(r["created_at"]))
+        kb_rows.append([{"text": label, "callback_data": "cr:myv:" + str(r["id"]) + ":" + str(page)}])
+    nav = []
+    if page > 0:
+        nav.append({"text": "⬅️ Назад", "callback_data": "cr:my:" + str(page - 1)})
+    if page + 1 < pages:
+        nav.append({"text": "Вперёд ➡️", "callback_data": "cr:my:" + str(page + 1)})
+    if nav:
+        kb_rows.append(nav)
+    kb_rows.append([{"text": "➕ Новая задача", "callback_data": "cr:new"}])
+    kb_rows.append([{"text": "🏠 Меню", "callback_data": "cr:menu"}])
+    return text[:4096], {"inline_keyboard": kb_rows}
+
+
+def _rb_friends_view(page):
+    try:
+        page = max(0, int(page))
+    except Exception:
+        page = 0
+    db = get_db()
+    row = db.execute("SELECT COUNT(*) AS n FROM cr_friends").fetchone()
+    total = int(row["n"] or 0) if row else 0
+    pages = max(1, (total + CR_PAGE_SIZE - 1) // CR_PAGE_SIZE)
+    if page > pages - 1:
+        page = pages - 1
+    rows = db.execute("SELECT * FROM cr_friends ORDER BY active DESC, created_at DESC LIMIT ? OFFSET ?",
+                      (CR_PAGE_SIZE, page * CR_PAGE_SIZE)).fetchall()
+    db.close()
+    text = ("👥 Подключённые друзья: " + str(total) + " (стр. " + str(page + 1) + "/" + str(pages) +
+            ")\n\nНажмите на друга, чтобы отключить или включить доступ.")
+    if not rows:
+        text += "\n\nПока никого нет. Создайте код приглашения и передайте другу."
+    kb_rows = []
+    for f in rows:
+        active = int(f["active"] or 0)
+        mark = "✅" if active else "🚫"
+        uname = (" @" + f["username"]) if f["username"] else ""
+        label = mark + " " + str(f["name"] or f["chat_id"]) + uname + " (…" + str(f["chat_id"])[-4:] + ")"
+        kb_rows.append([{"text": label[:60], "callback_data": "cra:fr:" + str(f["chat_id"]) + ":" + ("0" if active else "1")}])
+    nav = []
+    if page > 0:
+        nav.append({"text": "⬅️ Назад", "callback_data": "cra:friends:" + str(page - 1)})
+    if page + 1 < pages:
+        nav.append({"text": "Вперёд ➡️", "callback_data": "cra:friends:" + str(page + 1)})
+    if nav:
+        kb_rows.append(nav)
+    kb_rows.append([{"text": "🔑 Создать код приглашения", "callback_data": "cra:inv"}])
+    kb_rows.append([{"text": "🏠 Меню", "callback_data": "cra:menu"}])
+    return text[:4096], {"inline_keyboard": kb_rows}
+
+
+def _rb_request_card(r, comments=None):
+    lines = [
+        "Заявка #" + str(r["id"]),
+        "От: " + str(r["author_name"] or "—"),
+        "Где: " + CR_AREA_LABELS.get(r["area"], str(r["area"] or "—")),
+        "Срочность: " + CR_PRIO_LABELS.get(r["priority"], str(r["priority"] or "—")),
+        "Статус: " + CR_STATUS_LABELS.get(r["status"], str(r["status"] or "—")),
+        "Создана: " + _fmt_msk(r["created_at"]),
+        "Обновлена: " + _fmt_msk(r["updated_at"]),
+        "",
+        str(r["text"] or ""),
+    ]
+    if comments:
+        lines.append("")
+        lines.append("Комментарий Ивана:" if len(comments) == 1 else "Комментарии Ивана:")
+        for c in comments:
+            lines.append("— " + _fmt_msk(c["created_at"]) + ": " + str(c["text"] or ""))
+    return "\n".join(lines)[:4096]
+
+
+def _rb_admin_card_kb(rid, status):
+    rows = []
+    if status == "new":
+        rows.append([{"text": "🔧 В работу", "callback_data": "cra:st:" + str(rid) + ":work"},
+                     {"text": "✅ Сделано", "callback_data": "cra:st:" + str(rid) + ":done"}])
+        rows.append([{"text": "❌ Отклонить", "callback_data": "cra:rej:" + str(rid)}])
+    elif status == "work":
+        rows.append([{"text": "✅ Сделано", "callback_data": "cra:st:" + str(rid) + ":done"}])
+        rows.append([{"text": "❌ Отклонить", "callback_data": "cra:rej:" + str(rid)}])
+    else:
+        rows.append([{"text": "🔧 Вернуть в работу", "callback_data": "cra:st:" + str(rid) + ":work"}])
+    rows.append([{"text": "💬 Комментарий", "callback_data": "cra:cm:" + str(rid)}])
+    rows.append([{"text": "⬅️ К списку", "callback_data": "cra:list:all:0"},
+                 {"text": "🏠 Меню", "callback_data": "cra:menu"}])
+    return {"inline_keyboard": rows}
+
+
+def _rb_admin_card_view(rid):
+    r = _rb_load_request(rid)
+    if not r:
+        return None, None
+    return _rb_request_card(r, _rb_comments(rid)), _rb_admin_card_kb(r["id"], r["status"])
+
+
+# ---------- данные ----------
+
+def _rb_create_invite():
+    code = "VN-" + secrets.token_hex(4).upper()
+    now = _rb_now_utc()
+    db = get_db()
+    db.execute("INSERT INTO cr_invites (code, created_at, expires_at) VALUES (?,?,?)",
+               (code, now.isoformat(timespec="seconds"),
+                (now + timedelta(days=CR_INVITE_DAYS)).isoformat(timespec="seconds")))
+    db.commit()
+    db.close()
+    return code
+
+
+def _rb_invite_text(code):
+    lines = ["🔑 Одноразовый код приглашения:", code]
+    uname = _rb_bot_username()
+    if uname:
+        lines.append("Ссылка: https://t.me/" + uname + "?start=" + code)
+    lines.append("")
+    lines.append("Действует " + str(CR_INVITE_DAYS) + " дней. Передайте другу: пусть откроет этого бота "
+                 "и введёт код (или сразу откроет ссылку). Когда он подключится, вы получите уведомление.")
+    return "\n".join(lines)
+
+
+def _rb_norm_code(text):
+    code = re.sub(r"\s+", "", str(text or "")).upper()
+    code = code.replace("–", "-").replace("—", "-")
+    if code and not code.startswith("VN-"):
+        if code.startswith("VN"):
+            code = "VN-" + code[2:]
+        else:
+            code = "VN-" + code
+    return code
+
+
+def _rb_invite_expired(inv):
+    try:
+        exp = datetime.fromisoformat(str(inv["expires_at"]))
+        return exp < _rb_now_utc()
+    except Exception:
+        return False
+
+
+def _rb_redeem_invite(chat_id, user, raw):
+    code = _rb_norm_code(raw)
+    if not re.match(r"^VN-[0-9A-F]{8}$", code or ""):
+        return False, "Код не найден. Проверьте код и попробуйте снова."
+    db = get_db()
+    inv = db.execute("SELECT * FROM cr_invites WHERE code=?", (code,)).fetchone()
+    if not inv:
+        db.close()
+        return False, "Код не найден. Проверьте код или попросите новый у Ивана."
+    if inv["used_by"]:
+        db.close()
+        return False, "Этот код уже использован. Попросите у Ивана новый."
+    if _rb_invite_expired(inv):
+        db.close()
+        return False, "Срок действия кода истёк. Попросите у Ивана новый."
+    now = _rb_now_iso()
+    name = _rb_user_name(user)
+    username = str(user.get("username") or "")
+    exists = db.execute("SELECT 1 FROM cr_friends WHERE chat_id=?", (str(chat_id),)).fetchone()
+    if exists:
+        db.execute("UPDATE cr_friends SET name=?, username=?, active=? WHERE chat_id=?",
+                   (name, username, 1, str(chat_id)))
+    else:
+        db.execute("INSERT INTO cr_friends (chat_id, name, username, active, created_at) VALUES (?,?,?,?,?)",
+                   (str(chat_id), name, username, 1, now))
+    db.execute("UPDATE cr_invites SET used_by=?, used_at=? WHERE code=?", (str(chat_id), now, code))
+    db.commit()
+    db.close()
+    adm = _rb_admin_chat_id()
+    if adm and str(adm) != str(chat_id):
+        uname = (" (@" + username + ")") if username else ""
+        _rb_send(adm, "👤 Друг подключился к боту заявок: " + name + uname + "\nchat_id: " + str(chat_id))
+    return True, "✅ Код принят!"
+
+
+def _rb_create_request(chat_id, user, area, priority, text):
+    db = get_db()
+    now = _rb_now_iso()
+    name = _rb_user_name(user)
+    rid = db.insert_id(
+        "INSERT INTO cr_requests (chat_id, author_name, area, priority, text, status, created_at, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (str(chat_id), name, area, priority, text, "new", now, now))
+    db.commit()
+    db.close()
+    return rid, name
+
+
+def _rb_add_comment(rid, author, text):
+    db = get_db()
+    now = _rb_now_iso()
+    db.execute("INSERT INTO cr_comments (request_id, author, text, created_at) VALUES (?,?,?,?)",
+               (rid, author, str(text or "")[:2000], now))
+    db.execute("UPDATE cr_requests SET updated_at=? WHERE id=?", (now, rid))
+    db.commit()
+    db.close()
+
+
+def _rb_set_status(rid, new_status):
+    db = get_db()
+    old = db.execute("SELECT * FROM cr_requests WHERE id=?", (rid,)).fetchone()
+    if not old:
+        db.close()
+        return None, None
+    db.execute("UPDATE cr_requests SET status=?, updated_at=? WHERE id=?",
+               (new_status, _rb_now_iso(), rid))
+    db.commit()
+    new = db.execute("SELECT * FROM cr_requests WHERE id=?", (rid,)).fetchone()
+    db.close()
+    return old, new
+
+
+def _rb_notify_admin_new(rid, chat_id, user):
+    adm = _rb_admin_chat_id()
+    if not adm:
+        return
+    r = _rb_load_request(rid)
+    if not r:
+        return
+    uname = ("@" + str(user.get("username"))) if user.get("username") else "без username"
+    text = ("🔔 Новая заявка на изменение #" + str(rid) + "\n" +
+            "От: " + str(r["author_name"] or "—") + " (" + uname + ")\n" +
+            "Где: " + CR_AREA_LABELS.get(r["area"], str(r["area"] or "—")) + "\n" +
+            "Срочность: " + CR_PRIO_LABELS.get(r["priority"], str(r["priority"] or "—")) + "\n" +
+            "Создана: " + _fmt_msk(r["created_at"]) + "\n\n" +
+            str(r["text"] or ""))
+    _rb_send(adm, text[:4096], _rb_admin_card_kb(rid, "new"))
+
+
+def _rb_notify_friend_status(req, comment=None):
+    lines = ["🔔 Заявка #" + str(req["id"]) + " — изменение статуса",
+             "Где: " + CR_AREA_LABELS.get(req["area"], str(req["area"] or "—")),
+             "Статус: " + CR_STATUS_LABELS.get(req["status"], str(req["status"] or "—"))]
+    if comment:
+        lines.extend(["", "Комментарий Ивана:", str(comment)[:2000]])
+    _rb_send(str(req["chat_id"]), "\n".join(lines))
+
+
+def _rb_notify_friend_comment(req, comment):
+    lines = ["💬 Комментарий Ивана к заявке #" + str(req["id"]),
+             "Где: " + CR_AREA_LABELS.get(req["area"], str(req["area"] or "—")),
+             "Статус: " + CR_STATUS_LABELS.get(req["status"], str(req["status"] or "—")),
+             "", "Комментарий:", str(comment)[:2000]]
+    _rb_send(str(req["chat_id"]), "\n".join(lines))
+
+
+# ---------- обработка сообщений ----------
+
+def _rb_handle_unknown(chat_id, user, text):
+    if text.startswith("/"):
+        parts = text.split(None, 1)
+        cmd = parts[0].split("@")[0].lower()
+        payload = parts[1].strip() if len(parts) > 1 else ""
+        if cmd == "/start" and payload:
+            ok, msg_text = _rb_redeem_invite(chat_id, user, payload)
+            if ok:
+                _rb_send(chat_id, msg_text + "\n\n👋 " + _rb_user_name(user) +
+                         ", привет! Выберите действие:", _rb_friend_menu_kb())
+            else:
+                _rb_send(chat_id, msg_text)
+            return
+        _rb_send(chat_id, "Здравствуйте! Это закрытый бот заявок на изменения Vanormous.\n\n"
+                          "Введите код приглашения, который вам дал Иван.")
+        return
+    if text:
+        ok, msg_text = _rb_redeem_invite(chat_id, user, text)
+        if ok:
+            _rb_send(chat_id, msg_text + "\n\n👋 " + _rb_user_name(user) +
+                     ", привет! Выберите действие:", _rb_friend_menu_kb())
+        else:
+            _rb_send(chat_id, msg_text)
+        return
+    _rb_send(chat_id, "Введите код приглашения текстом.")
+
+
+def _rb_admin_message(chat_id, user, text):
+    cmd = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+    if cmd in ("/start", "/menu", "/cancel"):
+        _rb_state.pop(chat_id, None)
+        if cmd == "/cancel":
+            t, kb = _rb_admin_menu_view()
+            _rb_send(chat_id, "Отменено.\n\n" + t, kb)
+            return
+        t, kb = _rb_admin_menu_view()
+        prefix = ("🛠 Вы получаете заявки от друга. Новые заявки будут приходить сюда с кнопками "
+                  "действий.\n\n") if cmd == "/start" else ""
+        _rb_send(chat_id, prefix + t, kb)
+        return
+    if cmd in ("/invite", "/код"):
+        _rb_state.pop(chat_id, None)
+        code = _rb_create_invite()
+        _rb_send(chat_id, _rb_invite_text(code))
+        return
+    if cmd in ("/requests", "/new"):
+        _rb_state.pop(chat_id, None)
+        t, kb = _rb_admin_list_view("new", 0)
+        _rb_send(chat_id, t, kb)
+        return
+    if cmd == "/friends":
+        _rb_state.pop(chat_id, None)
+        t, kb = _rb_friends_view(0)
+        _rb_send(chat_id, t, kb)
+        return
+    if cmd:
+        _rb_send(chat_id, "Неизвестная команда. Доступно: /invite — код приглашения, /requests — новые заявки, "
+                          "/friends — друзья, /menu — меню.")
+        return
+    if not text:
+        _rb_send(chat_id, "Пришлите текст сообщением.")
+        return
+    st = _rb_state.get(chat_id) or {}
+    if st.get("step") == "comment":
+        rid = st.get("rid")
+        _rb_state.pop(chat_id, None)
+        r = _rb_load_request(rid)
+        if not r:
+            _rb_send(chat_id, "Заявка не найдена.")
+            return
+        cm = text[:2000]
+        _rb_add_comment(rid, "admin", cm)
+        r = _rb_load_request(rid)
+        _rb_notify_friend_comment(r, cm)
+        t, kb = _rb_admin_card_view(rid)
+        _rb_send(chat_id, "✅ Комментарий к заявке #" + str(rid) + " отправлен другу.\n\n" + (t or ""), kb)
+        return
+    if st.get("step") == "reject":
+        rid = st.get("rid")
+        _rb_state.pop(chat_id, None)
+        r = _rb_load_request(rid)
+        if not r:
+            _rb_send(chat_id, "Заявка не найдена.")
+            return
+        reason = text[:2000]
+        _rb_add_comment(rid, "admin", reason)
+        _rb_set_status(rid, "rejected")
+        r = _rb_load_request(rid)
+        _rb_notify_friend_status(r, reason)
+        t, kb = _rb_admin_card_view(rid)
+        _rb_send(chat_id, "❌ Заявка #" + str(rid) + " отклонена, причина отправлена другу.\n\n" + (t or ""), kb)
+        return
+    t, kb = _rb_admin_menu_view()
+    _rb_send(chat_id, t, kb)
+
+
+def _rb_friend_message(chat_id, user, text, friend_row):
+    if not int(friend_row["active"] or 0):
+        _rb_send(chat_id, "🚫 Доступ к боту заявок отключён. Обратитесь к Ивану.")
+        return
+    cmd = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+    if cmd in ("/start", "/menu"):
+        _rb_state.pop(chat_id, None)
+        _rb_send(chat_id, "👋 " + _rb_user_name(user) + ", привет!\n\n"
+                          "Это бот заявок на изменения Vanormous.\n"
+                          "Здесь можно предложить, что изменить или добавить на сайте, в админке, "
+                          "в кабинете токена или в ботах.\n\n"
+                          "Выберите действие:", _rb_friend_menu_kb())
+        return
+    if cmd == "/cancel":
+        _rb_state.pop(chat_id, None)
+        _rb_send(chat_id, "Отменено. Выберите действие:", _rb_friend_menu_kb())
+        return
+    if cmd:
+        _rb_send(chat_id, "Доступно: /start — меню, /cancel — отменить текущее действие.")
+        return
+    if not text:
+        _rb_send(chat_id, "Пришлите описание текстом.")
+        return
+    st = _rb_state.get(chat_id) or {}
+    if st.get("step") == "await_text":
+        if len(text) > 2000:
+            _rb_send(chat_id, "Слишком длинное описание (" + str(len(text)) +
+                     " симв.). Максимум 2000 символов — сократите и пришлите снова.")
+            return
+        st = {"step": "confirm", "area": st.get("area"), "priority": st.get("priority"), "text": text}
+        _rb_state[chat_id] = st
+        conf = ("Проверьте заявку перед отправкой:\n\n" +
+                "Где: " + CR_AREA_LABELS.get(st["area"], str(st["area"])) + "\n" +
+                "Срочность: " + CR_PRIO_LABELS.get(st["priority"], str(st["priority"])) + "\n\n" +
+                "Описание:\n" + text)
+        _rb_send(chat_id, conf[:4096], _rb_confirm_kb())
+        return
+    if st.get("step") == "confirm":
+        _rb_send(chat_id, "Нажмите «✅ Отправить» под сообщением с заявкой или «✏️ Изменить», "
+                          "чтобы поменять текст.", _rb_confirm_kb())
+        return
+    _rb_send(chat_id, "Выберите действие в меню:", _rb_friend_menu_kb())
+
+
+def _rb_handle_message(msg):
+    chat = msg.get("chat") or {}
+    chat_id = str(chat.get("id") or "")
+    if not chat_id:
+        return
+    user = msg.get("from") or {}
+    text = (msg.get("text") or "").strip()
+    cmd = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+    if cmd == "/chatid":
+        _rb_send(chat_id, "Ваш chat_id: " + chat_id)
+        return
+    if _rb_is_admin(chat_id):
+        _rb_admin_message(chat_id, user, text)
+        return
+    friend_row = _rb_friend_row(chat_id)
+    if friend_row:
+        _rb_friend_message(chat_id, user, text, friend_row)
+        return
+    _rb_handle_unknown(chat_id, user, text)
+
+
+def _rb_handle_callback(cb):
+    data = str(cb.get("data") or "")
+    cb_id = cb.get("id")
+    message = cb.get("message") or {}
+    chat_id = str((message.get("chat") or {}).get("id") or "")
+    mid = message.get("message_id")
+    user = cb.get("from") or {}
+    if not chat_id or not data:
+        _rb_answer(cb_id)
+        return
+    if data.startswith("cra:"):
+        if not _rb_is_admin(chat_id):
+            _rb_answer(cb_id, "Нет доступа")
+            return
+        _rb_admin_callback(chat_id, mid, cb_id, data)
+        return
+    if data.startswith("cr:"):
+        if _rb_is_admin(chat_id):
+            _rb_answer(cb_id, "Откройте меню /start")
+            return
+        friend_row = _rb_friend_row(chat_id)
+        if not friend_row or not int(friend_row["active"] or 0):
+            _rb_answer(cb_id, "Нет доступа")
+            return
+        _rb_friend_callback(chat_id, mid, cb_id, data, user)
+        return
+    _rb_answer(cb_id)
+
+
+def _rb_admin_callback(chat_id, mid, cb_id, data):
+    parts = data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+    if action == "nop":
+        _rb_answer(cb_id)
+        return
+    if action == "menu":
+        t, kb = _rb_admin_menu_view()
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id)
+        return
+    if action == "list":
+        flt = parts[2] if len(parts) > 2 else "all"
+        page = parts[3] if len(parts) > 3 else "0"
+        t, kb = _rb_admin_list_view(flt, page)
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id)
+        return
+    if action == "v":
+        try:
+            rid = int(parts[2])
+        except Exception:
+            _rb_answer(cb_id)
+            return
+        t, kb = _rb_admin_card_view(rid)
+        if not t:
+            _rb_answer(cb_id, "Заявка не найдена")
+            _rb_panel(chat_id, mid, "Заявка не найдена.", _rb_admin_menu_view()[1])
+            return
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id)
+        return
+    if action == "st":
+        try:
+            rid = int(parts[2])
+        except Exception:
+            _rb_answer(cb_id)
+            return
+        new_status = parts[3] if len(parts) > 3 else ""
+        if new_status not in ("work", "done"):
+            _rb_answer(cb_id)
+            return
+        old, new = _rb_set_status(rid, new_status)
+        if not new:
+            _rb_answer(cb_id, "Заявка не найдена")
+            return
+        _rb_notify_friend_status(new)
+        t, kb = _rb_admin_card_view(rid)
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id, "Статус: " + CR_STATUS_LABELS.get(new_status, new_status))
+        return
+    if action == "rej":
+        try:
+            rid = int(parts[2])
+        except Exception:
+            _rb_answer(cb_id)
+            return
+        r = _rb_load_request(rid)
+        if not r:
+            _rb_answer(cb_id, "Заявка не найдена")
+            return
+        _rb_state[chat_id] = {"step": "reject", "rid": rid}
+        _rb_send(chat_id, "❌ Заявка #" + str(rid) + ". Напишите причину отклонения одним сообщением — "
+                          "она уйдёт другу.", _rb_cancel_kb("cra:v:" + str(rid)))
+        _rb_answer(cb_id)
+        return
+    if action == "cm":
+        try:
+            rid = int(parts[2])
+        except Exception:
+            _rb_answer(cb_id)
+            return
+        r = _rb_load_request(rid)
+        if not r:
+            _rb_answer(cb_id, "Заявка не найдена")
+            return
+        _rb_state[chat_id] = {"step": "comment", "rid": rid}
+        _rb_send(chat_id, "💬 Заявка #" + str(rid) + ". Напишите комментарий одним сообщением — "
+                          "он уйдёт другу и сохранится в истории заявки.", _rb_cancel_kb("cra:v:" + str(rid)))
+        _rb_answer(cb_id)
+        return
+    if action == "inv":
+        _rb_state.pop(chat_id, None)
+        code = _rb_create_invite()
+        _rb_send(chat_id, _rb_invite_text(code))
+        _rb_answer(cb_id, "Код создан")
+        return
+    if action == "friends":
+        page = parts[2] if len(parts) > 2 else "0"
+        t, kb = _rb_friends_view(page)
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id)
+        return
+    if action == "fr":
+        if len(parts) < 4:
+            _rb_answer(cb_id)
+            return
+        fchat = parts[2]
+        try:
+            target = 1 if parts[3] == "1" else 0
+        except Exception:
+            target = 0
+        db = get_db()
+        row = db.execute("SELECT * FROM cr_friends WHERE chat_id=?", (fchat,)).fetchone()
+        if not row:
+            db.close()
+            _rb_answer(cb_id, "Друг не найден")
+            return
+        db.execute("UPDATE cr_friends SET active=? WHERE chat_id=?", (target, fchat))
+        db.commit()
+        db.close()
+        if target:
+            _rb_send(fchat, "✅ Доступ к боту заявок снова включён. Выберите действие:", _rb_friend_menu_kb())
+        else:
+            _rb_send(fchat, "🚫 Доступ к боту заявок отключён. Обратитесь к Ивану.")
+        t, kb = _rb_friends_view(0)
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id, "Доступ включён" if target else "Доступ отключён")
+        return
+    _rb_answer(cb_id, "Неизвестное действие")
+
+
+def _rb_friend_callback(chat_id, mid, cb_id, data, user):
+    parts = data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+    if action == "menu":
+        t, kb = "Главное меню. Выберите действие:", _rb_friend_menu_kb()
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id)
+        return
+    if action == "new":
+        _rb_state[chat_id] = {"step": "area"}
+        _rb_panel(chat_id, mid, "Шаг 1 из 3. Где нужно изменить или добавить?\n\nВыберите раздел:", _rb_areas_kb())
+        _rb_answer(cb_id)
+        return
+    if action == "area":
+        key = parts[2] if len(parts) > 2 else ""
+        if key not in CR_AREA_LABELS:
+            _rb_answer(cb_id, "Неверный раздел")
+            return
+        _rb_state[chat_id] = {"step": "priority", "area": key}
+        _rb_panel(chat_id, mid,
+                  "Шаг 2 из 3. Насколько срочно?\n\nГде: " + CR_AREA_LABELS[key], _rb_prio_kb())
+        _rb_answer(cb_id, CR_AREA_SHORT.get(key, key))
+        return
+    if action == "prio":
+        key = parts[2] if len(parts) > 2 else ""
+        if key not in CR_PRIO_LABELS:
+            _rb_answer(cb_id, "Неверная срочность")
+            return
+        st = _rb_state.get(chat_id) or {}
+        area = st.get("area")
+        if not area:
+            _rb_answer(cb_id, "Сессия устарела")
+            _rb_panel(chat_id, mid, "Начните заново: выберите «➕ Новая задача».", _rb_friend_menu_kb())
+            return
+        _rb_state[chat_id] = {"step": "await_text", "area": area, "priority": key}
+        _rb_panel(chat_id, mid,
+                  "Шаг 3 из 3. Опишите, что хотелось бы изменить или добавить.\n\n"
+                  "Где: " + CR_AREA_LABELS[area] + "\n"
+                  "Срочность: " + CR_PRIO_LABELS[key] + "\n\n"
+                  "Напишите одним сообщением:",
+                  _rb_cancel_kb("cr:cancel"))
+        _rb_answer(cb_id)
+        return
+    if action == "cancel":
+        _rb_state.pop(chat_id, None)
+        _rb_panel(chat_id, mid, "Отменено. Выберите действие:", _rb_friend_menu_kb())
+        _rb_answer(cb_id, "Отменено")
+        return
+    if action == "edit":
+        st = _rb_state.get(chat_id) or {}
+        if st.get("step") != "confirm":
+            _rb_answer(cb_id, "Черновик не найден")
+            _rb_panel(chat_id, mid, "Черновик не найден. Начните заново.", _rb_friend_menu_kb())
+            return
+        _rb_state[chat_id] = {"step": "await_text", "area": st.get("area"), "priority": st.get("priority")}
+        _rb_panel(chat_id, mid, "✏️ Напишите новый текст заявки одним сообщением:", _rb_cancel_kb("cr:cancel"))
+        _rb_answer(cb_id)
+        return
+    if action == "send":
+        st = _rb_state.get(chat_id) or {}
+        if st.get("step") != "confirm" or not st.get("text"):
+            _rb_answer(cb_id, "Черновик не найден")
+            _rb_panel(chat_id, mid, "Черновик не найден. Начните заново.", _rb_friend_menu_kb())
+            return
+        rid, _name = _rb_create_request(chat_id, user, st["area"], st["priority"], st["text"])
+        _rb_state.pop(chat_id, None)
+        _rb_panel(chat_id, mid,
+                  "✅ Заявка #" + str(rid) + " отправлена!\n\n"
+                  "Иван получит уведомление и увидит её в боте. Статус и ответы появятся здесь, "
+                  "в «📋 Мои заявки».", _rb_friend_menu_kb())
+        _rb_notify_admin_new(rid, chat_id, user)
+        _rb_answer(cb_id, "Отправлено")
+        return
+    if action == "my":
+        page = parts[2] if len(parts) > 2 else "0"
+        t, kb = _rb_friend_list_view(chat_id, page)
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id)
+        return
+    if action == "myv":
+        try:
+            rid = int(parts[2])
+            page = parts[3] if len(parts) > 3 else "0"
+        except Exception:
+            _rb_answer(cb_id)
+            return
+        r = _rb_load_request(rid)
+        if not r or str(r["chat_id"]) != str(chat_id):
+            _rb_answer(cb_id, "Заявка не найдена")
+            return
+        t = _rb_request_card(r, _rb_comments(rid))
+        kb = {"inline_keyboard": [[{"text": "⬅️ К моим заявкам", "callback_data": "cr:my:" + str(page)}]]}
+        _rb_panel(chat_id, mid, t, kb)
+        _rb_answer(cb_id)
+        return
+    _rb_answer(cb_id)
+
+
+def _rb_handle_update(upd):
+    cb = upd.get("callback_query")
+    if cb:
+        _rb_handle_callback(cb)
+        return
+    msg = upd.get("message")
+    if msg:
+        _rb_handle_message(msg)
+
+
+def _rb_poll_loop():
+    _rb_poll_state["running"] = True
+    while True:
+        try:
+            token = REQUESTS_BOT_TOKEN
+            if not token:
+                _rb_poll_state["running"] = False
+                time.sleep(10)
+                continue
+            _rb_poll_state["running"] = True
+            url = ("https://api.telegram.org/bot" + token +
+                   "/getUpdates?timeout=25&offset=" + str(_rb_poll_state["offset"]))
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                j = json.loads(r.read().decode("utf-8", "replace"))
+            if not j.get("ok"):
+                time.sleep(3)
+                continue
+            for upd in j.get("result") or []:
+                try:
+                    _rb_poll_state["offset"] = int(upd.get("update_id") or 0) + 1
+                except Exception:
+                    pass
+                try:
+                    _rb_handle_update(upd)
+                except Exception:
+                    pass
+        except Exception:
+            time.sleep(3)
+
+
 init_db()
 threading.Thread(target=_rates_loop, daemon=True).start()
 if _telegram_token():
     threading.Thread(target=_telegram_poll_loop, daemon=True).start()
+if REQUESTS_BOT_TOKEN:
+    threading.Thread(target=_rb_poll_loop, daemon=True).start()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5080))
