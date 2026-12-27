@@ -8,6 +8,7 @@ import secrets
 import shutil
 import smtplib
 import sqlite3
+import sys
 import threading
 import time
 import urllib.error
@@ -189,6 +190,18 @@ REQUESTS_BOT_ADMIN_CHAT_ID = (
 ).strip()
 if REQUESTS_BOT_ADMIN_CHAT_ID and not re.match(r"^-?\d{5,20}$", REQUESTS_BOT_ADMIN_CHAT_ID):
     REQUESTS_BOT_ADMIN_CHAT_ID = ""
+
+# Бот проверки PDF-чеков (aiogram, long polling в фоновом потоке этого же сервиса).
+# Переменные окружения: RECEIPT_BOT_TOKEN (обязательно для запуска),
+# RECEIPT_BOT_ALLOWED_USER_IDS (необязательно, белый список Telegram-ID),
+# RECEIPT_BOT_VERIFY_QR (необязательно, 1/0 — GET по ссылке из QR).
+RECEIPT_BOT_TOKEN = (os.environ.get("RECEIPT_BOT_TOKEN") or "").strip()
+RECEIPT_BOT_ALLOWED_USER_IDS = (os.environ.get("RECEIPT_BOT_ALLOWED_USER_IDS") or "").strip()
+RECEIPT_BOT_VERIFY_QR = (os.environ.get("RECEIPT_BOT_VERIFY_QR") or "1").strip()
+_receipt_bot_state = {
+    "configured": bool(RECEIPT_BOT_TOKEN), "running": False, "stage": "",
+    "username": "", "bot_id": None, "last_error": "", "started_at": 0.0,
+}
 
 app = Flask(__name__, static_folder=None)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800
@@ -2801,6 +2814,15 @@ def api_health():
             "last_ok_age_sec": (int(time.time() - _rb_poll_state["last_ok_at"])
                                 if _rb_poll_state.get("last_ok_at") else None),
         },
+        "receipt_bot": {
+            "configured": bool(RECEIPT_BOT_TOKEN),
+            "running": bool(_receipt_bot_state.get("running")),
+            "stage": _receipt_bot_state.get("stage") or "",
+            "username": _receipt_bot_state.get("username") or "",
+            "last_error": _receipt_bot_state.get("last_error") or "",
+            "age_sec": (int(time.time() - _receipt_bot_state["started_at"])
+                        if _receipt_bot_state.get("started_at") else None),
+        },
         "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
     }
     return jsonify(payload), (200 if db_ok else 503)
@@ -3980,12 +4002,58 @@ def _rb_poll_loop():
             time.sleep(3)
 
 
+def _receipt_bot_thread():
+    """Фоновый запуск бота проверки PDF-чеков (aiogram, long polling)."""
+    if not RECEIPT_BOT_TOKEN:
+        return
+    _receipt_bot_state["running"] = True
+    _receipt_bot_state["started_at"] = time.time()
+    try:
+        import asyncio
+        if BASE_DIR not in sys.path:
+            sys.path.insert(0, BASE_DIR)
+        from receipt_bot import bot as receipt_bot
+        allowed = set()
+        for part in re.split(r"[,\s]+", RECEIPT_BOT_ALLOWED_USER_IDS):
+            if part.isdigit():
+                allowed.add(int(part))
+        verify_qr = RECEIPT_BOT_VERIFY_QR.lower() not in ("0", "false", "no", "off")
+        cfg = receipt_bot.BotConfig(
+            token=RECEIPT_BOT_TOKEN,
+            allowed_user_ids=allowed,
+            verify_qr_url=verify_qr,
+            log_level=(os.environ.get("RECEIPT_BOT_LOG_LEVEL") or "INFO").upper(),
+        )
+        try:
+            receipt_bot.setup_logging(cfg.log_level, cfg.token)
+        except Exception:
+            pass
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            rc = loop.run_until_complete(
+                receipt_bot.run_bot(cfg, handle_signals=False, status=_receipt_bot_state))
+            if rc not in (0, None) and not _receipt_bot_state.get("last_error"):
+                _receipt_bot_state["last_error"] = "exit_code_" + str(rc)
+        finally:
+            try:
+                loop.close()
+            except Exception:
+                pass
+    except Exception as exc:
+        _receipt_bot_state["last_error"] = type(exc).__name__
+    finally:
+        _receipt_bot_state["running"] = False
+
+
 init_db()
 threading.Thread(target=_rates_loop, daemon=True).start()
 if _telegram_token():
     threading.Thread(target=_telegram_poll_loop, daemon=True).start()
 if REQUESTS_BOT_TOKEN:
     threading.Thread(target=_rb_poll_loop, daemon=True).start()
+if RECEIPT_BOT_TOKEN:
+    threading.Thread(target=_receipt_bot_thread, daemon=True).start()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5080))
