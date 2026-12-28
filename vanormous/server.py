@@ -203,6 +203,19 @@ _receipt_bot_state = {
     "username": "", "bot_id": None, "last_error": "", "started_at": 0.0,
 }
 
+# Бот новых лотов MRKT (многопользовательский, long polling в фоновом потоке).
+# Переменные окружения: MARKET_BOT_TOKEN (обязательно для запуска),
+# MARKET_BOT_CHANNEL (необязательно, канал для обязательной подписки,
+# по умолчанию VanormousProduction).
+MARKET_BOT_TOKEN = (os.environ.get("MARKET_BOT_TOKEN") or "").strip()
+MARKET_BOT_CHANNEL = ((os.environ.get("MARKET_BOT_CHANNEL") or "VanormousProduction").strip().lstrip("@")
+                      or "VanormousProduction")
+_market_bot_state = {
+    "configured": bool(MARKET_BOT_TOKEN), "running": False, "stage": "",
+    "username": "", "last_error": "", "started_at": 0.0, "last_ok_at": 0.0,
+    "users_count": 0, "baseline_at": 0.0, "last_new_at": 0.0,
+}
+
 app = Flask(__name__, static_folder=None)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800
 
@@ -2823,6 +2836,18 @@ def api_health():
             "age_sec": (int(time.time() - _receipt_bot_state["started_at"])
                         if _receipt_bot_state.get("started_at") else None),
         },
+        "market_bot": {
+            "configured": bool(MARKET_BOT_TOKEN),
+            "running": bool(_market_bot_state.get("running")),
+            "stage": _market_bot_state.get("stage") or "",
+            "username": _market_bot_state.get("username") or "",
+            "last_error": _market_bot_state.get("last_error") or "",
+            "users_count": int(_market_bot_state.get("users_count") or 0),
+            "last_ok_age_sec": (int(time.time() - _market_bot_state["last_ok_at"])
+                                if _market_bot_state.get("last_ok_at") else None),
+            "age_sec": (int(time.time() - _market_bot_state["started_at"])
+                        if _market_bot_state.get("started_at") else None),
+        },
         "time_msk": _msk_now().strftime("%d.%m.%Y %H:%M:%S"),
     }
     return jsonify(payload), (200 if db_ok else 503)
@@ -4046,6 +4071,27 @@ def _receipt_bot_thread():
         _receipt_bot_state["running"] = False
 
 
+def _market_bot_thread():
+    """Фоновый запуск бота новых лотов MRKT."""
+    if not MARKET_BOT_TOKEN:
+        return
+    _market_bot_state["running"] = True
+    _market_bot_state["stage"] = "starting"
+    _market_bot_state["started_at"] = time.time()
+    try:
+        if BASE_DIR not in sys.path:
+            sys.path.insert(0, BASE_DIR)
+        import market_bot
+        rc = market_bot.run_bot(MARKET_BOT_TOKEN, MARKET_BOT_CHANNEL, get_db, _market_bot_state)
+        if rc not in (0, None) and not _market_bot_state.get("last_error"):
+            _market_bot_state["last_error"] = "exit_code_" + str(rc)
+    except Exception as exc:
+        _market_bot_state["last_error"] = type(exc).__name__
+    finally:
+        _market_bot_state["running"] = False
+        _market_bot_state["stage"] = "stopped"
+
+
 init_db()
 threading.Thread(target=_rates_loop, daemon=True).start()
 if _telegram_token():
@@ -4054,6 +4100,8 @@ if REQUESTS_BOT_TOKEN:
     threading.Thread(target=_rb_poll_loop, daemon=True).start()
 if RECEIPT_BOT_TOKEN:
     threading.Thread(target=_receipt_bot_thread, daemon=True).start()
+if MARKET_BOT_TOKEN:
+    threading.Thread(target=_market_bot_thread, daemon=True).start()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5080))
