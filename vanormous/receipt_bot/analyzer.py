@@ -38,8 +38,12 @@ VERSION = "1.0.0"
 # Веса, пороги и константы
 # ---------------------------------------------------------------------------
 
-SEVERITY_WEIGHTS = {"info": 0, "warn": 8, "fail": 25}
+SEVERITY_WEIGHTS = {"info": 0, "warn": 6, "fail": 32}
+# Слабые признаки не должны суммироваться до вердикта «подделка»:
+# их вклад в риск-скор ограничен сверху.
+WARN_POINTS_CAP = 24
 SEVERITY_ORDER = {"fail": 0, "warn": 1, "info": 2}
+_MSK_TZ = _dt.timezone(_dt.timedelta(hours=3))
 SEVERITY_LABELS = {"fail": "критично", "warn": "внимание", "info": "инфо"}
 SEVERITY_ICONS = {"fail": "❌", "warn": "⚠️", "info": "ℹ️"}
 
@@ -107,6 +111,11 @@ EDITOR_SIGNATURES = {
     "pixelmator": "Pixelmator",
     "paint.net": "Paint.NET",
     "pdf-xchange": "PDF-XChange",
+}
+
+# Следы браузера/системной печати: сами по себе НЕ признак подделки — банк может
+# отдавать квитанцию как веб-страницу, а клиент сохраняет её в PDF через печать.
+PRINT_SIGNATURES = {
     "skia": "Chrome/Skia (печать из браузера)",
     "google chrome": "Google Chrome (печать)",
     "chromium": "Chromium (печать)",
@@ -203,13 +212,18 @@ class Finding(NamedTuple):
     name: str
     severity: str  # info | warn | fail
     detail: str
+    weight: int | None = None  # индивидуальный вес (для сильных/слабых признаков)
 
 
-def F(name: str, severity: str, detail: str = "") -> Finding:
-    """Короткий конструктор находки (имя, severity, пояснение)."""
+def F(name: str, severity: str, detail: str = "", weight: int | None = None) -> Finding:
+    """Короткий конструктор находки (имя, severity, пояснение, вес)."""
     if severity not in SEVERITY_WEIGHTS:
         raise ValueError(f"неизвестный severity: {severity}")
-    return Finding(name, severity, detail)
+    return Finding(name, severity, detail, weight)
+
+
+def _finding_dict(f: Finding) -> dict:
+    return {"name": f.name, "severity": f.severity, "detail": f.detail}
 
 
 @dataclass
@@ -277,8 +291,8 @@ class AnalysisResult:
             "gray_zone_warning": (GRAY_ZONE_WARNING.format(
                 fake=self.fake_probability, orig=self.original_probability)
                 if self.gray_zone else ""),
-            "top_findings": [f._asdict() for f in self.top_findings],
-            "findings": [f._asdict() for f in self.findings],
+            "top_findings": [_finding_dict(f) for f in self.top_findings],
+            "findings": [_finding_dict(f) for f in self.findings],
             "checks_performed": list(self.checks_performed),
             "meta": dict(self.meta),
             "duration_s": round(self.duration_s, 2),
@@ -297,7 +311,7 @@ def select_top_findings(findings: list, limit: int = 3) -> list:
     """
     weighted = []
     for idx, f in enumerate(findings):
-        weight = SEVERITY_WEIGHTS.get(f.severity, 0)
+        weight = f.weight if f.weight is not None else SEVERITY_WEIGHTS.get(f.severity, 0)
         if weight > 0:
             weighted.append((weight, idx, f))
     weighted.sort(key=lambda item: (-item[0], item[1]))
@@ -330,7 +344,11 @@ def _font_whitelisted(name: str) -> bool:
 
 
 def _parse_pdf_date(value: str | None) -> _dt.datetime | None:
-    """Разбор PDF-даты вида D:20241118143500+03'00'."""
+    """Разбор PDF-даты вида D:20241118143500+03'00' с учётом часового пояса.
+
+    Возвращает «наивное» время в МСК: так даты метаданных и даты из текста чека
+    сравниваются в одном поясе и не возникает ложных срабатываний у полуночи.
+    """
     if not value:
         return None
     s = str(value).strip()
@@ -345,9 +363,20 @@ def _parse_pdf_date(value: str | None) -> _dt.datetime | None:
     minute = int(parts[4] or 0)
     second = int(parts[5] or 0)
     try:
-        return _dt.datetime(year, month, day, hour, minute, second)
+        dt = _dt.datetime(year, month, day, hour, minute, second)
     except ValueError:
         return None
+    tz_match = re.search(r"([+-])(\d{2})(?:'?(\d{2}))?'?\s*$", s)
+    if tz_match:
+        offset = _dt.timedelta(hours=int(tz_match.group(2)), minutes=int(tz_match.group(3) or 0))
+        if tz_match.group(1) == "-":
+            offset = -offset
+        return (dt.replace(tzinfo=_dt.timezone(offset))
+                .astimezone(_MSK_TZ).replace(tzinfo=None))
+    if s.endswith("Z") or s.endswith("z"):
+        return dt.replace(tzinfo=_dt.timezone.utc).astimezone(_MSK_TZ).replace(tzinfo=None)
+    # Без явного смещения считаем время местным (МСК) — так делает большинство банков.
+    return dt
 
 
 def _fmt_date(d: _dt.datetime | _dt.date | None) -> str:
@@ -597,7 +626,7 @@ def check_container(ctx: PDFContext) -> list:
         out.append(F("Инкрементальные обновления", "fail",
                      f"Найдено повторных %%EOF: {eof_count}, startxref: {startxref_count}. "
                      "Документ дописывался после первоначальной генерации (инкрементальное обновление) — "
-                     "типичный признак правки суммы/реквизитов после подписания."))
+                     "типичный признак правки суммы/реквизитов после подписания.", weight=45))
     elif eof_count == 0:
         out.append(F("Структура PDF", "warn", "В файле отсутствует маркер %%EOF — структура повреждена."))
     else:
@@ -632,13 +661,13 @@ def check_container(ctx: PDFContext) -> list:
     if "/JavaScript" in keys or "/JS" in keys:
         out.append(F("Встроенный JavaScript", "fail",
                      f"В документе найден исполняемый код JavaScript (/JavaScript//JS){source_note}. "
-                     "Банковские чеки не содержат скриптов."))
+                     "Банковские чеки не содержат скриптов.", weight=45))
     if "/OpenAction" in keys or "/AA" in keys:
         out.append(F("Автозапуск действий", "warn",
                      f"Найдены /OpenAction или /AA — действия, выполняемые при открытии/событиях{source_note}."))
     if "/RichMedia" in keys or "/Launch" in keys:
         out.append(F("Активное содержимое", "fail",
-                     f"Найдены /RichMedia или /Launch — активные объекты{source_note}."))
+                     f"Найдены /RichMedia или /Launch — активные объекты{source_note}.", weight=45))
     if "/XFA" in keys or "/AcroForm" in keys:
         out.append(F("Интерактивная форма", "warn",
                      f"Найдена форма /AcroForm или /XFA — банковский чек обычно не является заполняемой формой{source_note}."))
@@ -666,7 +695,8 @@ def check_container(ctx: PDFContext) -> list:
     if attachments:
         uniq = sorted({str(a) for a in attachments})
         out.append(F("Вложения", "fail",
-                     f"В PDF встроены вложения: {', '.join(uniq[:5])} — крайне нетипично для чека."))
+                     f"В PDF встроены вложения: {', '.join(uniq[:5])} — крайне нетипично для чека.",
+                     weight=40))
     else:
         out.append(F("Вложения", "info", "Встроенных вложений нет."))
 
@@ -797,16 +827,31 @@ def _parse_iso_date(value: str | None) -> _dt.datetime | None:
     if not value:
         return None
     s = value.strip()
-    m = re.match(r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?", s)
+    m = re.match(
+        r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?"
+        r"(Z|[+-]\d{2}:?\d{2})?",
+        s,
+    )
     if not m:
         return None
     try:
-        return _dt.datetime(
+        dt = _dt.datetime(
             int(m.group(1)), int(m.group(2)), int(m.group(3)),
             int(m.group(4) or 0), int(m.group(5) or 0), int(m.group(6) or 0),
         )
     except ValueError:
         return None
+    tz = m.group(7)
+    if tz:
+        if tz == "Z":
+            offset = _dt.timedelta(0)
+        else:
+            sign = -1 if tz.startswith("-") else 1
+            digits = tz[1:].replace(":", "")
+            offset = sign * _dt.timedelta(hours=int(digits[:2]), minutes=int(digits[2:4] or 0))
+        return (dt.replace(tzinfo=_dt.timezone(offset))
+                .astimezone(_MSK_TZ).replace(tzinfo=None))
+    return dt
 
 
 def _find_signature(text: str, signatures: dict) -> list[str]:
@@ -842,7 +887,15 @@ def check_metadata(ctx: PDFContext) -> list:
     if editors:
         out.append(F("Создано в редакторе", "fail",
                      f"Метаданные указывают на редактор/сервис: {', '.join(editors)}. "
-                     "Банковские генераторы чеков не используют Canva/Photoshop/Word/офисные редакторы."))
+                     "Банковские генераторы чеков не используют Canva/Photoshop/Word/офисные редакторы.",
+                     weight=45))
+
+    # следы браузера/системной печати — допустимы для легально сохранённой квитанции
+    printed = _find_signature(combined, PRINT_SIGNATURES)
+    if printed and not editors:
+        out.append(F("Печать/браузер", "info",
+                     f"Метаданные указывают на сохранение через печать/браузер ({', '.join(printed)}). "
+                     "Само по себе не является признаком подделки."))
 
     # библиотеки-генераторы
     gens = _find_signature(combined, GENERATOR_SIGNATURES)
@@ -863,13 +916,13 @@ def check_metadata(ctx: PDFContext) -> list:
         editors_xmp = _find_signature(meta["xmp"], EDITOR_SIGNATURES)
         if editors_xmp and not editors:
             out.append(F("XMP-метаданные", "fail",
-                         f"В XMP-метаданных найден редактор: {', '.join(editors_xmp)}."))
+                         f"В XMP-метаданных найден редактор: {', '.join(editors_xmp)}.", weight=40))
         else:
             out.append(F("XMP-метаданные", "info", "XMP-метаданные присутствуют."))
     else:
         out.append(F("XMP-метаданные", "info", "XMP-метаданные отсутствуют."))
 
-    now = _dt.datetime.now()
+    now = _dt.datetime.now(_MSK_TZ).replace(tzinfo=None)
     receipt_date: _dt.date | None = fields.primary_date
 
     # даты создания/изменения
@@ -890,10 +943,17 @@ def check_metadata(ctx: PDFContext) -> list:
             out.append(F("Дата создания в будущем", "warn",
                          f"CreationDate ({_fmt_date(cdate)}) позже текущей даты — метаданные недостоверны."))
         if receipt_date is not None:
-            if cdate.date() > receipt_date:
+            days_after = (cdate.date() - receipt_date).days
+            if days_after >= 2:
                 out.append(F("Дата создания позже даты чека", "fail",
                              f"PDF создан {_fmt_date(cdate)}, а дата в чеке — {_fmt_date(receipt_date)}. "
-                             "Документ создан после заявленной даты операции — признак подделки."))
+                             "Документ создан после заявленной даты операции — признак подделки.",
+                             weight=40))
+            elif days_after == 1:
+                out.append(F("Дата создания позже даты чека", "warn",
+                             f"PDF создан {_fmt_date(cdate)} — на следующий день после даты чека "
+                             f"({_fmt_date(receipt_date)}). Возможна разница часовых поясов или "
+                             "сохранение чека на следующий день.", weight=4))
             elif (receipt_date - cdate.date()).days > 30:
                 out.append(F("Дата создания PDF", "warn",
                              f"PDF создан {_fmt_date(cdate)} — за {(receipt_date - cdate.date()).days} дн. "
@@ -995,19 +1055,21 @@ def check_fonts(ctx: PDFContext) -> list:
     if type3:
         out.append(F("Шрифты Type3", "warn",
                      f"Обнаружены шрифты Type3: {', '.join(type3[:8])}. Type3 — самодельные векторные "
-                     "шрифты (построены из графических операторов), часто используются для подмены текста."))
+                     "шрифты (построены из графических операторов), часто используются для подмены текста.",
+                     weight=12))
     if unknown:
-        out.append(F("Шрифты вне белого списка", "warn",
+        # Незнакомый шрифт — не признак подделки: банки используют собственные шрифты.
+        out.append(F("Шрифты вне белого списка", "info",
                      f"Шрифты, не входящие в белый список типичных банковских генераторов: "
-                     f"{', '.join(unknown[:10])}. Проверьте, использует ли банк такой шрифт."))
+                     f"{', '.join(unknown[:10])}. Само по себе не является признаком подделки."))
     if subsets:
         out.append(F("Subset-шрифты", "info",
                      f"Шрифты с subset-префиксом (встроена только используемая часть глифов): {len(subsets)} шт. — "
                      "это нормально для банковских чеков."))
-    if not not_embedded and not unknown and not type3:
+    if not not_embedded and not type3:
         out.append(F("Шрифты в порядке", "info",
                      "Все шрифты встроены и входят в белый список типичных банковских шрифтов"
-                     + (f" (типы: {', '.join(sorted({str(f['type']) for f in fonts}))})" if standard or True else "")))
+                     + f" (типы: {', '.join(sorted({str(f['type']) for f in fonts}))})"))
     return out
 
 
@@ -1209,13 +1271,15 @@ def check_text_and_render(ctx: PDFContext) -> list:
             out.append(F("Невидимый текст (render mode 3)", "fail",
                          f"Стр. {pno + 1}: {len(invisible)} фрагм. ({chars} симв.) нарисованы в режиме "
                          f"невидимого текста (render mode 3). Пример: «{sample}». "
-                         "Скрытый слой поверх изображения — классический способ подмены реквизитов."))
+                         "Скрытый слой поверх изображения — классический способ подмены реквизитов.",
+                         weight=45))
         if white:
             chars = sum(len(s["text"]) for s in white)
             sample = white[0]["text"].strip().replace("\n", " ")[:80]
             out.append(F("Белый/почти белый текст", "fail",
                          f"Стр. {pno + 1}: {len(white)} фрагм. ({chars} симв.) белым цветом на светлом фоне. "
-                         f"Пример: «{sample}». Такой текст не виден при чтении, но извлекается программами."))
+                         f"Пример: «{sample}». Такой текст не виден при чтении, но извлекается программами.",
+                         weight=45))
         if transparent:
             chars = sum(len(s["text"]) for s in transparent)
             out.append(F("Полупрозрачный текст", "warn",
@@ -1278,7 +1342,8 @@ def check_text_and_render(ctx: PDFContext) -> list:
                                  f"Стр. {pno + 1}: полноформатное изображение + текстовый слой. "
                                  f"{len(not_visible)} фрагм. ({chars} симв.) не отображаются на итоговом рендере "
                                  f"(текст скрыт под изображением или невидим). Пример: «{sample}». "
-                                 "Видимое содержимое чека — картинка, а извлекаемый текст — другой."))
+                                 "Видимое содержимое чека — картинка, а извлекаемый текст — другой.",
+                                 weight=50))
                 else:
                     out.append(F("Текст поверх изображения", "info",
                                  f"Стр. {pno + 1}: полноформатное изображение и текстовый слой; "
@@ -1349,41 +1414,57 @@ def _extract_dates(text: str) -> tuple[list, list, list, _dt.date | None]:
     formats: list = []
     invalid: list = []
     labeled_dates: list = []
+    priority_dates: list = []
 
-    def _try_date(day: int, month: int, year: int, raw: str, fmt: str):
+    def _try_date(day: int, month: int, year: int, raw: str, fmt: str,
+                  collect_invalid: bool = False):
         if year < 100:
             year += 2000
         try:
             d = _dt.date(year, month, day)
         except ValueError:
-            invalid.append(raw)
+            if collect_invalid and raw not in invalid:
+                invalid.append(raw)
             return None
         dates.append(d)
         if fmt not in formats:
             formats.append(fmt)
         return d
 
-    # даты рядом со словом «дата»
+    priority_label_re = re.compile(
+        r"дата\s*(?:и\s+время\s*)?(?:операции|платежа|перевода|покупки|чека|документа|квитанции|списания)?\b"
+    )
+    # даты рядом со словом «дата» (только здесь фиксируем невалидные даты —
+    # чтобы случайные числа вроде номеров/адресов не давали ложный «fail»)
     for line in text.splitlines():
         low = line.lower()
-        if "дата" in low:
-            for pat, fmt in _DATE_PATTERNS:
-                for m in pat.finditer(line):
-                    g = m.groups()
-                    if fmt == "dd.mm.yyyy":
-                        d = _try_date(int(g[0]), int(g[1]), int(g[2]), m.group(0), fmt)
-                    else:
-                        d = _try_date(int(g[2]), int(g[1]), int(g[0]), m.group(0), fmt)
-                    if d:
-                        labeled_dates.append(d)
-            for m in _MONTH_WORD_RE.finditer(line):
-                month = _MONTH_WORD_TO_NUM.get(m.group(2).lower())
-                if month:
-                    d = _try_date(int(m.group(1)), month, int(m.group(3)), m.group(0), "dd месяц yyyy")
-                    if d:
-                        labeled_dates.append(d)
+        if "дата" not in low and "date" not in low:
+            continue
+        if "рожд" in low:
+            continue
+        is_priority = bool(priority_label_re.search(low))
+        for pat, fmt in _DATE_PATTERNS:
+            for m in pat.finditer(line):
+                g = m.groups()
+                if fmt == "dd.mm.yyyy":
+                    d = _try_date(int(g[0]), int(g[1]), int(g[2]), m.group(0), fmt, collect_invalid=True)
+                else:
+                    d = _try_date(int(g[2]), int(g[1]), int(g[0]), m.group(0), fmt, collect_invalid=True)
+                if d:
+                    labeled_dates.append(d)
+                    if is_priority:
+                        priority_dates.append(d)
+        for m in _MONTH_WORD_RE.finditer(line):
+            month = _MONTH_WORD_TO_NUM.get(m.group(2).lower())
+            if month:
+                d = _try_date(int(m.group(1)), month, int(m.group(3)), m.group(0),
+                              "dd месяц yyyy", collect_invalid=True)
+                if d:
+                    labeled_dates.append(d)
+                    if is_priority:
+                        priority_dates.append(d)
 
-    # все даты в тексте
+    # все валидные даты в тексте (без фиксации «невалидных» из произвольных чисел)
     all_dates: list = []
     for pat, fmt in _DATE_PATTERNS:
         for m in pat.finditer(text):
@@ -1401,7 +1482,8 @@ def _extract_dates(text: str) -> tuple[list, list, list, _dt.date | None]:
             if d:
                 all_dates.append(d)
 
-    primary = labeled_dates[0] if labeled_dates else (all_dates[0] if all_dates else None)
+    primary = (priority_dates[0] if priority_dates else
+               (labeled_dates[0] if labeled_dates else (all_dates[0] if all_dates else None)))
     return dates, formats, invalid, primary
 
 
@@ -1440,15 +1522,17 @@ def extract_receipt_fields(text: str) -> ReceiptFields:
     fields.invalid_dates = invalid
     fields.primary_date = primary
 
-    # время
-    for m in re.finditer(r"(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)", norm):
-        hh, mm, ss = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
-        raw = m.group(0)
-        if hh <= 23 and mm <= 59 and ss <= 59:
-            if raw not in fields.times:
-                fields.times.append(raw)
-        else:
-            if raw not in fields.invalid_times:
+    # время: валидное ищем по всему тексту, невалидное — только в строках со словом «время»
+    for line in norm.splitlines():
+        low = line.lower()
+        time_context = ("время" in low or "time" in low)
+        for m in re.finditer(r"(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)", line):
+            hh, mm, ss = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+            raw = m.group(0)
+            if hh <= 23 and mm <= 59 and ss <= 59:
+                if raw not in fields.times:
+                    fields.times.append(raw)
+            elif time_context and raw not in fields.invalid_times:
                 fields.invalid_times.append(raw)
 
     # номер операции / документа
@@ -1512,25 +1596,47 @@ def check_content(ctx: PDFContext) -> list:
         out.append(F("Извлечённые реквизиты", "warn",
                      "Не удалось извлечь сумму/дату из текста — возможно, текст нечитаем или это не чек."))
 
-    # арифметика
-    if fields.total is not None and fields.goods is not None:
+    # арифметика: проверяем все найденные варианты сумм, чтобы выбрать
+    # корректную пару и не штрафовать за лишнее совпадение в тексте
+    goods_vals = [v for _, v in (fields.amounts.get("goods") or [])]
+    comm_vals = [v for _, v in (fields.amounts.get("commission") or [])]
+    total_vals = []
+    if fields.total is not None:
+        total_vals.append(fields.total)
+    for v in fields.total_candidates:
+        if v not in total_vals:
+            total_vals.append(v)
+
+    matched = None
+    if goods_vals and total_vals:
+        for g in goods_vals:
+            for t in total_vals:
+                if abs(t - g) <= 0.05 and matched is None:
+                    matched = (g, None, t)
+                for c in comm_vals:
+                    if abs(t - (g + c)) <= 0.05 and matched is None:
+                        matched = (g, c, t)
+    if matched is not None:
+        g, c, t = matched
+        if c is not None:
+            out.append(F("Арифметика", "info",
+                         f"Арифметика сходится: {_fmt_money(g)} + {_fmt_money(c)} = {_fmt_money(t)}."))
+        else:
+            out.append(F("Арифметика", "info",
+                         f"Итог совпадает с суммой: {_fmt_money(t)}."))
+    elif fields.total is not None and fields.goods is not None:
         commission = fields.commission if fields.commission is not None else 0.0
         expected = fields.goods + commission
         diff = fields.total - expected
-        if abs(diff) > 0.01:
-            detail = (f"сумма товаров {_fmt_money(fields.goods)} + комиссия {_fmt_money(commission)} = "
-                      f"{_fmt_money(expected)}, а в чеке итого {_fmt_money(fields.total)} "
-                      f"(расхождение {_fmt_money(abs(diff))}).")
-            if fields.commission is None:
-                out.append(F("Арифметика", "warn",
-                             detail + " Комиссия в чеке не указана — проверьте, входит ли она в итог."))
-            else:
-                out.append(F("Арифметика", "fail",
-                             detail + " Суммы в чеке не сходятся — признак правки суммы."))
+        detail = (f"сумма товаров {_fmt_money(fields.goods)} + комиссия {_fmt_money(commission)} = "
+                  f"{_fmt_money(expected)}, а в чеке итого {_fmt_money(fields.total)} "
+                  f"(расхождение {_fmt_money(abs(diff))}).")
+        if fields.commission is None:
+            out.append(F("Арифметика", "warn",
+                         detail + " Комиссия в чеке не указана — проверьте, входит ли она в итог."))
         else:
-            out.append(F("Арифметика", "info",
-                         f"Арифметика сходится: {_fmt_money(fields.goods)} + {_fmt_money(commission)} = "
-                         f"{_fmt_money(fields.total)}."))
+            out.append(F("Арифметика", "fail",
+                         detail + " Суммы в чеке не сходятся — признак правки суммы.", weight=35))
     elif fields.total is not None and fields.commission is not None:
         out.append(F("Арифметика", "info",
                      f"Есть итог ({_fmt_money(fields.total)}) и комиссия ({_fmt_money(fields.commission)}), "
@@ -1541,7 +1647,7 @@ def check_content(ctx: PDFContext) -> list:
                      "(сумма товаров/комиссия/итого)."))
 
     totals_distinct = []
-    for v in fields.total_candidates:
+    for v in total_vals:
         if v not in totals_distinct:
             totals_distinct.append(v)
     if len(totals_distinct) > 1:
@@ -1550,15 +1656,17 @@ def check_content(ctx: PDFContext) -> list:
                      + ", ".join(_fmt_money(v) for v in totals_distinct[:5]) + "."))
 
     # даты
-    today = _dt.date.today()
+    today = _dt.datetime.now(_MSK_TZ).date()
     if fields.invalid_dates:
         out.append(F("Некорректная дата", "fail",
-                     f"В тексте найдены невалидные даты: {', '.join(fields.invalid_dates[:3])}."))
+                     f"В тексте найдены невалидные даты: {', '.join(fields.invalid_dates[:3])}.",
+                     weight=30))
     if fields.primary_date is not None:
         d = fields.primary_date
         if d > today + _dt.timedelta(days=1):
             out.append(F("Дата чека в будущем", "fail",
-                         f"Дата в чеке ({_fmt_date(d)}) позже текущей даты — чек не мог быть получен."))
+                         f"Дата в чеке ({_fmt_date(d)}) позже текущей даты — чек не мог быть получен.",
+                         weight=40))
         elif (today - d).days > MAX_RECEIPT_AGE_DAYS:
             out.append(F("Дата чека", "warn",
                          f"Дате чека {_fmt_date(d)} более {MAX_RECEIPT_AGE_DAYS // 365} лет — "
@@ -1570,14 +1678,16 @@ def check_content(ctx: PDFContext) -> list:
 
     if len(fields.date_formats) > 1:
         out.append(F("Форматы даты", "warn",
-                     f"В документе используются разные форматы записи даты: {', '.join(fields.date_formats)}."))
+                     f"В документе используются разные форматы записи даты: {', '.join(fields.date_formats)}.",
+                     weight=4))
     elif fields.date_formats:
         out.append(F("Формат даты", "info", f"Единый формат даты: {fields.date_formats[0]}."))
 
     # время
     if fields.invalid_times:
         out.append(F("Некорректное время", "fail",
-                     f"Найдено недопустимое время: {', '.join(fields.invalid_times[:3])}."))
+                     f"Найдено недопустимое время: {', '.join(fields.invalid_times[:3])}.",
+                     weight=30))
     if fields.times:
         out.append(F("Время", "info", f"Время операции: {fields.times[0]}."))
 
@@ -1599,7 +1709,7 @@ class QRDecodeResult:
         self.decoder = decoder
 
 
-def _render_for_qr(ctx: PDFContext, max_pages: int = 3) -> list:
+def _render_for_qr(ctx: PDFContext, max_pages: int = 3, dpi: int = QR_DPI) -> list:
     images = []
     doc = ctx.doc
     if doc is None:
@@ -1607,7 +1717,7 @@ def _render_for_qr(ctx: PDFContext, max_pages: int = 3) -> list:
     for pno in range(min(ctx.pages, max_pages)):
         try:
             page = doc.load_page(pno)
-            pix = page.get_pixmap(dpi=QR_DPI, colorspace=fitz.csRGB, alpha=False)
+            pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
             img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
             images.append(img)
         except Exception:
@@ -1731,6 +1841,57 @@ def _http_get_status(url: str, timeout: float = QR_HTTP_TIMEOUT) -> tuple[int | 
         return None, str(exc)
 
 
+def _parse_fns_qr(raw: str):
+    """Разбор параметров QR чека ФНС (fn, fp, t, s) для сверки с текстом чека."""
+    try:
+        query = raw.split("?", 1)[1] if "?" in raw else raw
+        params = urllib.parse.parse_qs(query)
+    except Exception:
+        return None
+    fn = (params.get("fn") or [""])[0]
+    fp = (params.get("fp") or [""])[0]
+    t = (params.get("t") or [""])[0]
+    s = (params.get("s") or [""])[0]
+    if not (fn and fp and t):
+        return None
+    qr_date = None
+    m = re.match(r"(\d{4})(\d{2})(\d{2})[T]?(\d{2})(\d{2})(\d{2})?", t)
+    if m:
+        try:
+            qr_date = _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            qr_date = None
+    return {"date": qr_date, "sum": _parse_amount(s) if s else None, "fn": fn, "fp": fp}
+
+
+def _qr_consistency_findings(ctx: PDFContext, raw: str) -> list:
+    """Сверка суммы/даты из QR чека ФНС с текстом чека."""
+    parsed = _parse_fns_qr(raw)
+    if not parsed:
+        return []
+    fields = _ensure_fields(ctx)
+    problems = []
+    if parsed["sum"] is not None and fields.total is not None:
+        if abs(parsed["sum"] - fields.total) > 0.05:
+            problems.append(f"сумма в QR {_fmt_money(parsed['sum'])}, а в тексте {_fmt_money(fields.total)}")
+    if parsed["date"] is not None and fields.primary_date is not None:
+        if parsed["date"] != fields.primary_date:
+            problems.append(f"дата в QR {_fmt_date(parsed['date'])}, а в тексте {_fmt_date(fields.primary_date)}")
+    if problems:
+        return [F("QR-код: не совпадает с чеком", "fail",
+                  "; ".join(problems) + " — данные QR расходятся с видимым текстом чека.",
+                  weight=45)]
+    matches = []
+    if parsed["sum"] is not None and fields.total is not None:
+        matches.append("сумма")
+    if parsed["date"] is not None and fields.primary_date is not None:
+        matches.append("дата")
+    if matches:
+        return [F("QR-код: совпадает с чеком", "info",
+                  "Данные QR (" + ", ".join(matches) + ") совпадают с текстом чека.")]
+    return []
+
+
 def check_qr(ctx: PDFContext, verify_url: bool = True) -> list:
     """Проверка 6: QR-код на рендере страницы, тип, домен, опционально GET-запрос."""
     out: list = []
@@ -1740,6 +1901,17 @@ def check_qr(ctx: PDFContext, verify_url: bool = True) -> list:
     decoded = decode_qr_from_images(images)
     texts = decoded.texts
     decoder = decoded.decoder
+    if not texts and not decoder.startswith("нет доступного"):
+        # часть чеков содержит мелкий QR: пробуем другие разрешения рендера
+        for alt_dpi in (150, 300):
+            alt_images = _render_for_qr(ctx, dpi=alt_dpi)
+            if not alt_images:
+                continue
+            alt_decoded = decode_qr_from_images(alt_images)
+            if alt_decoded.texts:
+                texts = alt_decoded.texts
+                decoder = alt_decoded.decoder
+                break
 
     if not texts:
         if decoder.startswith("нет доступного"):
@@ -1756,6 +1928,7 @@ def check_qr(ctx: PDFContext, verify_url: bool = True) -> list:
         qr_type, host = _classify_qr(raw)
         shown = raw if len(raw) <= 120 else raw[:117] + "..."
         out.append(F("QR-код: содержимое", "info", f"тип: {qr_type}; данные: {shown}"))
+        out.extend(_qr_consistency_findings(ctx, raw))
         if host:
             if _host_in_whitelist(host):
                 out.append(F("QR-код: домен", "info",
@@ -1808,22 +1981,29 @@ def _dedupe(findings: list) -> list:
 
 
 def compute_score(findings: list) -> tuple[int, str]:
-    """Суммирование severity с весами и определение вердикта."""
-    score = 0
+    """Взвешенная оценка риска и вердикт.
+
+    Сильные признаки (fail) дают основной вклад (по умолчанию 32 балла, у
+    высоконадёжных — до 50). Слабые (warn) в сумме дают не более WARN_POINTS_CAP,
+    поэтому набор мелких замечаний сам по себе никогда не превращает чек в
+    «подделку». Вердикт «Признаки подделки» требует хотя бы одной сильной
+    находки и итоговой оценки не ниже порога.
+    """
+    fail_points = 0
+    warn_points = 0
     fails = 0
     warns = 0
     for f in findings:
-        score += SEVERITY_WEIGHTS.get(f.severity, 0)
         if f.severity == "fail":
             fails += 1
+            fail_points += int(f.weight if f.weight is not None else SEVERITY_WEIGHTS["fail"])
         elif f.severity == "warn":
             warns += 1
-    score = min(100, score)
-    if score >= SCORE_THRESHOLD_FAKE and fails > 0:
+            warn_points += int(f.weight if f.weight is not None else SEVERITY_WEIGHTS["warn"])
+    score = min(100, max(0, fail_points + min(warn_points, WARN_POINTS_CAP)))
+    if fails > 0 and score >= SCORE_THRESHOLD_FAKE:
         verdict = VERDICT_FAKE
     elif score >= SCORE_THRESHOLD_CHECK and (warns > 0 or fails > 0):
-        verdict = VERDICT_CHECK
-    elif score >= SCORE_THRESHOLD_FAKE:
         verdict = VERDICT_CHECK
     else:
         verdict = VERDICT_ORIGINAL
@@ -1950,6 +2130,29 @@ def format_report(result: AnalysisResult) -> str:
         lines.append(f"• {item}")
     lines.append("")
     lines.append(f"Дисклеймер: {DISCLAIMER}")
+    return "\n".join(lines)
+
+
+def format_short_report(result: AnalysisResult, limit: int = 3) -> str:
+    """Минимальный ответ для Telegram: вердикт, проценты и 2–3 пункта внимания."""
+    verdict_icons = {VERDICT_ORIGINAL: "✅", VERDICT_CHECK: "⚠️", VERDICT_FAKE: "🚫"}
+    lines = [
+        f"{verdict_icons.get(result.verdict, '')} {result.verdict}".strip(),
+        f"Оригинальность: {result.original_probability}% · Подделка: {result.fake_probability}%",
+    ]
+    if result.gray_zone:
+        lines.append("⚠️ Серая зона 40–60%: проверьте чек через банк или на receipt.nalog.ru.")
+    attention = [f for f in result.findings if f.severity in ("fail", "warn")][:limit]
+    lines.append("")
+    if attention:
+        lines.append("На что обратить внимание:")
+        for f in attention:
+            detail = _shorten(re.sub(r"\s+", " ", f.detail or ""), 110)
+            lines.append("• " + f.name + (": " + detail if detail else ""))
+    else:
+        lines.append("Существенных замечаний нет.")
+    if result.verdict != VERDICT_ORIGINAL and not result.gray_zone:
+        lines.extend(["", "Точная проверка — через банк или receipt.nalog.ru."])
     return "\n".join(lines)
 
 

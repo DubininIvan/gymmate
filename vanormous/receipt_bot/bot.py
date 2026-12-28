@@ -42,6 +42,7 @@ from .analyzer import (
     VERSION,
     analyze_pdf,
     format_report,
+    format_short_report,
     split_message,
 )
 
@@ -53,8 +54,8 @@ HELP_TEXT = (
     "1. Пришлите PDF-файл чека как документ (не фото, не сжатое фото).\n"
     "2. Бот выполнит технический анализ: структура PDF, метаданные, шрифты, "
     "текстовый слой и рендер, реквизиты и арифметика, QR-код.\n"
-    "3. Бот пришлёт отчёт с вердиктом: «Оригинал», «Требует проверки» или "
-    "«Признаки подделки».\n\n"
+    "3. Бот пришлёт короткий ответ: вероятности оригинала и подделки и 2–3 "
+    "главных пункта, на что обратить внимание.\n\n"
     "Ограничения:\n"
     "• только PDF, размер до 20 МБ;\n"
     "• если чек — скан (картинка без текста), часть проверок недоступна, "
@@ -68,8 +69,8 @@ HELP_TEXT = (
 
 START_TEXT = (
     "👋 Привет! Я проверяю PDF-чеки на признаки подделки.\n"
-    "Пришлите PDF-документ чека — пришлю отчёт: структура файла, метаданные, "
-    "шрифты, текстовый слой, реквизиты, QR-код и итоговый вердикт.\n\n"
+    "Пришлите PDF-документ чека — пришлю короткий ответ: вероятность оригинала "
+    "и подделки и главное, на что обратить внимание.\n\n"
     "Подробнее — /help."
 )
 
@@ -279,7 +280,7 @@ def create_dispatcher(config: BotConfig):
                 await status.edit_text(error)
                 return
             result = await analyze_bytes_async(data, filename, verify_qr_url=config.verify_qr_url)
-            report = format_report(result)
+            report = format_short_report(result)
             chunks = split_message(report, limit=4000)
             await status.edit_text(chunks[0], disable_web_page_preview=True)
             for chunk in chunks[1:]:
