@@ -34,7 +34,9 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 PAGE_SIZE = 8
 ACTIVITY_PAUSE_SEC = 2 * 3600
 SEEN_TTL_SEC = 24 * 3600
-RECENT_LIMIT = 50
+# API salestracker.tg принимает limit от 1 до 48 (50+ возвращает HTTP 400)
+RECENT_LIMIT = 48
+RECENT_PAGES = 2
 POLL_SEC = max(3.0, float(os.environ.get("MARKET_BOT_POLL_SEC") or 8))
 
 CATEGORIES = {
@@ -257,12 +259,23 @@ class MarketClient:
 
     def fetch_recent_mrkt(self) -> list:
         def load():
-            j = self._get("/v1/nfts", {"for_sale": "true", "sort": "recent", "limit": RECENT_LIMIT})
             lots = []
-            for item in j.get("items") or []:
-                lot = _lot_from_item(item)
-                if lot:
-                    lots.append(lot)
+            seen_keys = set()
+            cursor = None
+            for _ in range(RECENT_PAGES):
+                params = {"for_sale": "true", "sort": "recent", "limit": RECENT_LIMIT}
+                if cursor:
+                    params["cursor"] = cursor
+                j = self._get("/v1/nfts", params)
+                items = j.get("items") or []
+                for item in items:
+                    lot = _lot_from_item(item)
+                    if lot and lot["key"] not in seen_keys:
+                        seen_keys.add(lot["key"])
+                        lots.append(lot)
+                cursor = j.get("next_cursor")
+                if not cursor or not items:
+                    break
             return lots
         return self._cached("recent_mrkt", 4, load)
 
@@ -1307,6 +1320,9 @@ class MarketBot:
 
     def process_market(self):
         lots = self.client.fetch_recent_mrkt()
+        self.state["last_market_ok_at"] = time.time()
+        self.state["last_mrkt_count"] = len(lots)
+        self.state["market_error"] = ""
         now_iso = _now_iso()
         now_utc = _dt.datetime.now(_dt.timezone.utc)
         cutoff = (now_utc - _dt.timedelta(seconds=SEEN_TTL_SEC)).isoformat(timespec="seconds")
@@ -1328,10 +1344,13 @@ class MarketBot:
             db.commit()
             db.close()
             self.state["baseline_at"] = time.time()
+            self.state["last_new_count"] = 0
+            self.state["last_notified"] = 0
             return
         seen_rows = db.execute("SELECT lot_key FROM mb_seen").fetchall()
         seen = {r["lot_key"] for r in seen_rows}
         new_lots = [lot for lot in lots if lot["key"] not in seen]
+        self.state["last_new_count"] = len(new_lots)
         for lot in lots:
             db.execute(
                 "INSERT INTO mb_seen (lot_key, first_seen_at, last_seen_at, payload) VALUES (?,?,?,?) "
@@ -1345,7 +1364,9 @@ class MarketBot:
         db.commit()
         db.close()
         if not new_lots:
+            self.state["last_notified"] = 0
             return
+        notified = 0
         for lot in new_lots:
             for urow in users:
                 f = self._filters(urow)
@@ -1362,12 +1383,31 @@ class MarketBot:
                         continue
                     discount = round((floor - lot["price"]) / floor * 100.0, 1)
                 self._notify_lot(str(urow["chat_id"]), lot, floor, discount)
+                notified += 1
+        self.state["last_notified"] = notified
         self.state["last_new_at"] = time.time()
 
     # ---------- основной цикл ----------
 
+    def _sync_error(self):
+        self.state["last_error"] = self.state.get("market_error") or self.state.get("telegram_error") or ""
+
+    @staticmethod
+    def _exc_label(exc, prefix):
+        code = getattr(exc, "code", None)
+        if code:
+            return prefix + ":http_" + str(code)
+        return prefix + ":" + type(exc).__name__
+
     def run(self):
         self.state["stage"] = "connecting"
+        self.state.setdefault("telegram_error", "")
+        self.state.setdefault("market_error", "")
+        self.state.setdefault("last_market_ok_at", 0.0)
+        self.state.setdefault("last_mrkt_count", 0)
+        self.state.setdefault("last_new_count", 0)
+        self.state.setdefault("last_notified", 0)
+        self.state["telegram_error"] = ""
         self.state["last_error"] = ""
         me = self._api("getMe", {}, timeout=15)
         if not me or not me.get("ok"):
@@ -1386,7 +1426,8 @@ class MarketBot:
                 }, timeout=15)
                 if res and res.get("ok"):
                     self.state["last_ok_at"] = time.time()
-                    self.state["last_error"] = ""
+                    self.state["telegram_error"] = ""
+                    self._sync_error()
                     for upd in res.get("result") or []:
                         try:
                             self.offset = max(self.offset, int(upd.get("update_id") or 0) + 1)
@@ -1394,18 +1435,22 @@ class MarketBot:
                             pass
                         self.handle_update(upd)
                 elif res is not None:
-                    self.state["last_error"] = "api:" + str(res.get("description") or "")[:80]
+                    self.state["telegram_error"] = "api:" + str(res.get("description") or "")[:80]
+                    self._sync_error()
                     time.sleep(2)
                 else:
-                    self.state["last_error"] = "network"
+                    self.state["telegram_error"] = "network"
+                    self._sync_error()
                     time.sleep(2)
                 now = time.time()
                 if now - self.last_market_poll >= POLL_SEC:
                     self.last_market_poll = now
                     try:
                         self.process_market()
+                        self._sync_error()
                     except Exception as exc:
-                        self.state["last_error"] = "market:" + type(exc).__name__
+                        self.state["market_error"] = self._exc_label(exc, "market")
+                        self._sync_error()
                     try:
                         db = self.get_db()
                         row = db.execute("SELECT COUNT(*) AS n FROM mb_users").fetchone()
@@ -1414,7 +1459,8 @@ class MarketBot:
                     except Exception:
                         pass
             except Exception as exc:
-                self.state["last_error"] = "poll:" + type(exc).__name__
+                self.state["telegram_error"] = self._exc_label(exc, "poll")
+                self._sync_error()
                 time.sleep(2)
         return 0
 

@@ -214,6 +214,8 @@ _market_bot_state = {
     "configured": bool(MARKET_BOT_TOKEN), "running": False, "stage": "",
     "username": "", "last_error": "", "started_at": 0.0, "last_ok_at": 0.0,
     "users_count": 0, "baseline_at": 0.0, "last_new_at": 0.0,
+    "telegram_error": "", "market_error": "", "last_market_ok_at": 0.0,
+    "last_mrkt_count": 0, "last_new_count": 0, "last_notified": 0,
 }
 
 app = Flask(__name__, static_folder=None)
@@ -2842,9 +2844,16 @@ def api_health():
             "stage": _market_bot_state.get("stage") or "",
             "username": _market_bot_state.get("username") or "",
             "last_error": _market_bot_state.get("last_error") or "",
+            "telegram_error": _market_bot_state.get("telegram_error") or "",
+            "market_error": _market_bot_state.get("market_error") or "",
             "users_count": int(_market_bot_state.get("users_count") or 0),
+            "last_mrkt_count": int(_market_bot_state.get("last_mrkt_count") or 0),
+            "last_new_count": int(_market_bot_state.get("last_new_count") or 0),
+            "last_notified": int(_market_bot_state.get("last_notified") or 0),
             "last_ok_age_sec": (int(time.time() - _market_bot_state["last_ok_at"])
                                 if _market_bot_state.get("last_ok_at") else None),
+            "last_market_ok_age_sec": (int(time.time() - _market_bot_state["last_market_ok_at"])
+                                       if _market_bot_state.get("last_market_ok_at") else None),
             "age_sec": (int(time.time() - _market_bot_state["started_at"])
                         if _market_bot_state.get("started_at") else None),
         },
