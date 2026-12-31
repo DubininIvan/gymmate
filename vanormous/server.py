@@ -543,17 +543,7 @@ def _force_https():
 @app.after_request
 def _security_headers(resp):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    resp.headers.setdefault(
-        "Content-Security-Policy",
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; "
-        "media-src 'self' https: blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
-    )
-    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-    if request.is_secure or (request.headers.get("X-Forwarded-Proto") or "").lower() == "https":
-        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     path = (request.path or "").rstrip("/")
     sensitive = (
         path.startswith("/api/admin")
@@ -561,6 +551,27 @@ def _security_headers(resp):
         or path.startswith("/token/")
         or path == "/" + ADMIN_PANEL_SLUG
     )
+    # Мини-приложение Telegram на части платформ открывает сайт в iframe,
+    # поэтому для обычных страниц разрешаем рамку только доменам Telegram.
+    if sensitive:
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        frame_ancestors = "'self'"
+    else:
+        resp.headers.pop("X-Frame-Options", None)
+        frame_ancestors = (
+            "'self' https://web.telegram.org https://telegram.org "
+            "https://*.telegram.org https://t.me https://*.t.me"
+        )
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; "
+        "media-src 'self' https: blob:; frame-ancestors " + frame_ancestors + "; "
+        "base-uri 'self'; form-action 'self'",
+    )
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.is_secure or (request.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if sensitive:
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
         resp.headers["Pragma"] = "no-cache"
