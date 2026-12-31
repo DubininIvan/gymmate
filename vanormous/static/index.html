@@ -1763,6 +1763,16 @@ function openCheckout(items, isCart){
     btn.disabled = true;
     btn.textContent = 'Создаём платёж…';
     try {
+      let buyerId = '';
+      try {
+        buyerId = localStorage.getItem('vanormous_buyer_id') || '';
+        if (!buyerId) {
+          buyerId = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : ('vn' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+          localStorage.setItem('vanormous_buyer_id', buyerId);
+        }
+      } catch(e){}
       const payloadItems = items.map(x => ({
         slug: x.slug || '',
         item_name: x.item_name || x.gift_name || x.title || '',
@@ -1781,6 +1791,7 @@ function openCheckout(items, isCart){
         body: JSON.stringify({
           contact: contact,
           email: email,
+          buyer_id: buyerId,
           comment: $('oComment').value,
           items: payloadItems,
           payment_method_code: methodCode,

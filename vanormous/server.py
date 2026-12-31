@@ -1575,7 +1575,7 @@ def _platega_request(method, path, payload=None):
         return None, "Платёжная система недоступна"
 
 
-def _platega_create_payment(public_id, amount_rub, method_code, token):
+def _platega_create_payment(public_id, amount_rub, method_code, token, user_email=""):
     if not _platega_configured():
         return None, "Онлайн-оплата временно недоступна"
     if method_code not in PLATEGA_METHODS:
@@ -1596,6 +1596,7 @@ def _platega_create_payment(public_id, amount_rub, method_code, token):
         "return": base + "/payment-result?order=" + order_q + "&token=" + token_q + "&status=success",
         "failedUrl": base + "/payment-result?order=" + order_q + "&token=" + token_q + "&status=fail",
         "payload": str(public_id),
+        "metadata": {"user_email": str(user_email or "").strip()},
     }
     data, err = _platega_request("POST", "/transaction/process", body)
     if err:
@@ -1647,8 +1648,14 @@ def _platega_apply_status(db, row, new_payment_status, amount=None, currency=Non
     )
     changed = False
     if status_upper == "CONFIRMED":
-        if row["status"] not in (STATUS_PAID, STATUS_WORK, STATUS_DONE):
-            _apply_status(db, row, STATUS_PAID, source, note or "Оплата подтверждена через Platega")
+        # Атомарно подтверждаем заказ один раз, даже если Platega прислала дубли одновременно.
+        cur = db.execute(
+            "UPDATE orders SET status=?, updated_at=? WHERE id=? AND status NOT IN (?,?,?)",
+            (STATUS_PAID, now, row["id"], STATUS_PAID, STATUS_WORK, STATUS_DONE),
+        )
+        if cur.rowcount and cur.rowcount > 0:
+            _log_event(db, row["id"], source, "status", row["status"] or "", STATUS_PAID,
+                       note or "Оплата подтверждена через Platega")
             changed = True
     elif status_upper == "CANCELED":
         _log_event(db, row["id"], source, "payment_canceled", row["status"], row["status"], note or "Платёж отменён")
@@ -2088,6 +2095,10 @@ def api_order():
         return jsonify({"ok": False, "error": "Неверная сумма заказа"}), 400
     if price_rub > 30000 and method_code != 13:
         return jsonify({"ok": False, "error": "Для заказов свыше 30 000 ₽ доступна только оплата криптовалютой"}), 400
+    buyer_id = (data.get("buyer_id") or "").strip()
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$", buyer_id):
+        buyer_id = "vn" + hashlib.sha256(contact.lower().encode("utf-8")).hexdigest()[:24]
+    user_email = email if email else (buyer_id + "@mail.ru")
     method = PLATEGA_METHODS[method_code]
     currency = "RUB"
     r = rates()
@@ -2098,7 +2109,7 @@ def api_order():
     db = get_db()
     public_id = _new_public_id(db)
     confirm_token = secrets.token_urlsafe(32)
-    payment_data, pay_err = _platega_create_payment(public_id, price_rub, method_code, confirm_token)
+    payment_data, pay_err = _platega_create_payment(public_id, price_rub, method_code, confirm_token, user_email)
     if pay_err or not payment_data:
         db.close()
         return jsonify({"ok": False, "error": "Не удалось создать платёж. Попробуйте позже."}), 502
@@ -2214,13 +2225,16 @@ def api_order_status():
 @app.post("/api/platega/callback")
 @app.post("/webhook/platega")
 def platega_callback():
+    data = request.get_json(force=True, silent=True)
+    # Platega при сохранении Callback URL присылает пустой POST для проверки адреса.
+    if not isinstance(data, dict) or not data:
+        return jsonify({"ok": True}), 200
     supplied_merchant = (request.headers.get("X-MerchantId") or "").strip()
     supplied_secret = (request.headers.get("X-Secret") or "").strip()
     if (not _platega_configured()
             or not secrets.compare_digest(supplied_merchant, PLATEGA_MERCHANT_ID)
             or not secrets.compare_digest(supplied_secret, PLATEGA_SECRET)):
         return jsonify({"ok": False, "error": "unauthorized"}), 401
-    data = request.get_json(force=True, silent=True) or {}
     tx_id = str(data.get("id") or "").strip()
     payload_order = str(data.get("payload") or "").strip()
     status = str(data.get("status") or "").strip().upper()
@@ -2236,9 +2250,16 @@ def platega_callback():
         db.close()
         print("platega callback: order not found", tx_id, payload_order)
         return jsonify({"ok": True}), 200
+    note_bits = ["Callback Platega"]
+    if data.get("refundId"):
+        note_bits.append("refundId=" + str(data.get("refundId")))
+    if data.get("refundStatus"):
+        note_bits.append("refundStatus=" + str(data.get("refundStatus")))
+    if data.get("refundAmount") is not None:
+        note_bits.append("refundAmount=" + str(data.get("refundAmount")))
     changed, apply_err = _platega_apply_status(
         db, row, status, amount=data.get("amount"), currency=data.get("currency"),
-        tx_id=tx_id, source="Platega", note="Callback Platega",
+        tx_id=tx_id, source="Platega", note=" · ".join(note_bits),
     )
     fresh = _order_by_public(db, row["public_id"])
     worker_chat = _worker_chat_id(db, row["worker_id"])
