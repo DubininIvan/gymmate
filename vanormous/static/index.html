@@ -386,8 +386,8 @@ button:disabled{opacity:.55;cursor:default}
       <b>О магазине.</b> Vanormous — витрина коллекционных (NFT) подарков и других подарков Telegram.
       Цены указаны в рублях и TON; итоговая цена уже включает все комиссии — дополнительных доплат нет.
       <b>Как купить:</b> выберите коллекцию и подарок → «Купить» → укажите контакт (@username или телефон) и способ оплаты
-      (для заказов до 30 000 ₽ — СБП или TON, для заказов свыше 30 000 ₽ — только TON) → нажмите «Оплатить».
-      Оплата на сайте временно недоступна — после нажатия откроется страница «Временно недоступно». Передача подарка занимает некоторое время — пожалуйста, ожидайте. При вопросах пишите в поддержку:
+      (СБП, банковская карта, SberPay или криптовалюта; для заказов свыше 30 000 ₽ — криптовалюта) → нажмите «Оплатить».
+      Оплата проходит онлайн на защищённой странице Platega; после успешного платежа заказ подтверждается автоматически. Передача подарка занимает некоторое время — пожалуйста, ожидайте. При вопросах пишите в поддержку:
       <a href="https://t.me/vanormous_ceo" target="_blank" rel="noopener">Telegram @vanormous_ceo</a>,
       <a href="https://t.me/VanormousHuds" target="_blank" rel="noopener">@VanormousHuds</a>,
       <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a>.
@@ -1215,7 +1215,7 @@ function renderCart(){
     '<div class="cart-total"><div><div class="muted small">Подарков: ' + cart.length + '</div><b>' + fmtNum(tot.rub) + ' ₽</b> <span class="muted small">≈ ' + fmtNum(tot.ton, 2) + ' TON</span></div>' +
     '<button class="btn-small btn-ghost" id="cartClear">Очистить корзину</button></div>' +
     '<div class="cart-actions"><button class="btn-primary" id="cartCheckout">Оформить заказ одним платежом</button></div>' +
-    '<div class="hint">Один заказ на все подарки. После нажатия «Оплатить» откроется страница «Временно недоступно». Передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
+    '<div class="hint">Один заказ на все подарки. После нажатия «Оплатить» откроется защищённая страница оплаты Platega. Передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
   box.querySelectorAll('[data-cart-remove]').forEach(b => b.onclick = () => removeFromCart(b.dataset.cartRemove));
   $('cartClear').onclick = () => { if (cart.length && confirm('Очистить корзину?')){ cart = []; saveCart(); renderCart(); } };
   $('cartCheckout').onclick = () => openCheckout(cart.slice(), true);
@@ -1718,13 +1718,16 @@ function openCheckout(items, isCart){
   const totalRub = items.reduce((s, x) => s + Number(x.price_rub || 0), 0);
   const totalTon = items.reduce((s, x) => s + Number(x.price_ton || 0), 0);
   const first = items[0] || {};
-  const onlyTon = totalRub > 30000;
-  const methodOptions = onlyTon
-    ? '<option value="TON">TON — кошелёк</option>'
-    : '<option value="СБП">СБП — перевод по номеру</option><option value="TON">TON — кошелёк</option>';
-  const currencyOptions = onlyTon
-    ? '<option value="TON">TON</option>'
-    : '<option value="RUB">Рубли (₽)</option><option value="TON">TON</option>';
+  const overLimit = totalRub > 30000;
+  const methods = overLimit
+    ? [{code: 13, label: 'Криптовалюта (TON/USDT)'}]
+    : [
+        {code: 2, label: 'СБП (QR-код)'},
+        {code: 11, label: 'Банковская карта'},
+        {code: 14, label: 'SberPay'},
+        {code: 13, label: 'Криптовалюта (TON/USDT)'}
+      ];
+  const methodOptions = methods.map(m => '<option value="' + m.code + '">' + esc(m.label) + '</option>').join('');
   const summary = items.length === 1
     ? '<div class="summary"><div><b>' + esc(first.item_name || first.title || first.gift_name) + '</b></div>' +
       '<div style="margin-top:4px">' + fmtNum(totalRub) + ' ₽ · ' + fmtNum(totalTon, 2) + ' TON</div></div>'
@@ -1741,32 +1744,63 @@ function openCheckout(items, isCart){
     '<div class="field"><label>E-mail (необязательно)</label>' +
       '<input id="oEmail" type="email" placeholder="name@example.com" autocomplete="email"></div>' +
     '<div class="field"><label>Способ оплаты</label><select id="oMethod">' + methodOptions + '</select></div>' +
-    '<div class="field"><label>Валюта оплаты</label><select id="oCurrency">' + currencyOptions + '</select></div>' +
     '<div class="field"><label>Комментарий (необязательно)</label><textarea id="oComment" placeholder="Пожелания…"></textarea></div>' +
-    '<div class="hint" id="payRule">' + esc(paymentRuleText(totalRub)) + '</div>' +
+    '<div class="hint" id="payRule">' + esc(overLimit ? 'Для заказов свыше 30 000 ₽ доступна оплата криптовалютой (TON/USDT).' : 'Оплата проходит онлайн через Platega: СБП, банковская карта, SberPay или криптовалюта.') + '</div>' +
     '<button class="btn-primary" id="oSubmit">Оплатить</button>' +
-    '<div class="hint">После нажатия «Оплатить» откроется страница «Временно недоступно».</div>';
+    '<div class="hint">После нажатия «Оплатить» откроется защищённая страница оплаты Platega.</div>';
 
-  function syncCurrency(){
-    if (onlyTon){ $('oCurrency').value = 'TON'; return; }
-    const method = $('oMethod').value;
-    $('oCurrency').value = method === 'TON' ? 'TON' : 'RUB';
-  }
-  syncCurrency();
-  $('oMethod').onchange = syncCurrency;
-  $('oCurrency').onchange = () => {
-    if (onlyTon){ $('oCurrency').value = 'TON'; $('oMethod').value = 'TON'; return; }
-    $('oMethod').value = $('oCurrency').value === 'TON' ? 'TON' : 'СБП';
-    syncCurrency();
-  };
   $('closeOrder').onclick = closeModals;
   modal.onclick = (e) => { if (e.target === modal) closeModals(); };
-  $('oSubmit').onclick = () => {
+  $('oSubmit').onclick = async () => {
     const contact = $('oContact').value.trim();
     if (contact.length < 2){ toast('Укажите Telegram или телефон'); return; }
     const email = ($('oEmail').value || '').trim();
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast('Укажите корректный e-mail'); return; }
-    window.location.href = '/unavailable';
+    const methodCode = Number($('oMethod').value || 0);
+    if (!methodCode){ toast('Выберите способ оплаты'); return; }
+    const btn = $('oSubmit');
+    const oldText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Создаём платёж…';
+    try {
+      const payloadItems = items.map(x => ({
+        slug: x.slug || '',
+        item_name: x.item_name || x.gift_name || x.title || '',
+        model: x.model || '',
+        backdrop: x.backdrop || '',
+        platform: x.platform || '',
+        serial: x.serial || '',
+        base_ton: Number(x.base_ton || 0),
+        price_ton: Number(x.price_ton || 0),
+        price_usd: Number(x.price_usd || 0),
+        price_rub: Number(x.price_rub || 0)
+      }));
+      const r = await fetch('/api/order', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          contact: contact,
+          email: email,
+          comment: $('oComment').value,
+          items: payloadItems,
+          payment_method_code: methodCode,
+          currency: 'RUB'
+        })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Не удалось создать платёж');
+      try {
+        localStorage.setItem('vanormous_last_order', JSON.stringify({
+          order_id: d.order_id, confirm_token: d.confirm_token, ts: Date.now()
+        }));
+      } catch(e){}
+      if (!d.payment_url) throw new Error('Платёжная система не вернула ссылку на оплату');
+      window.location.href = d.payment_url;
+    } catch(e){
+      toast(e.message || 'Не удалось создать платёж');
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
   };
 }
 

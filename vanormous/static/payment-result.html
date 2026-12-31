@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Оплата заказа — Vanormous</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/logo.png">
+<style>
+:root{--bg:#080918;--card:#151731;--line:rgba(255,255,255,.08);--text:#eef0ff;--muted:#8b90b8;--accent2:#b69cff;--green:#4ade80;--red:#f87171;--warn:#fbbf24}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(900px 500px at 15% -10%, rgba(139,92,246,.22), transparent 60%), var(--bg);
+  color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;line-height:1.65;font-size:14.5px}
+.wrap{max-width:680px;margin:0 auto;padding:24px 16px 50px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:20px;text-decoration:none;color:#fff}
+.brand img{width:28px;height:28px;border-radius:8px;display:block;object-fit:cover}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px 22px;text-align:center}
+h1{font-size:26px;margin:0 0 10px}
+p{color:#d9dcf5;margin:0 0 12px}
+.btn{display:inline-block;margin-top:10px;padding:11px 20px;border-radius:12px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;text-decoration:none;font-weight:700}
+a{color:var(--accent2)}
+.state{font-size:18px;font-weight:800;margin:10px 0}
+.state.ok{color:var(--green)}
+.state.err{color:var(--red)}
+.state.wait{color:var(--warn)}
+.muted{color:var(--muted);font-size:13px}
+.order{font-family:Consolas,monospace;background:rgba(255,255,255,.06);padding:4px 8px;border-radius:8px}
+.spinner{width:28px;height:28px;border:3px solid rgba(255,255,255,.15);border-top-color:var(--accent2);border-radius:50%;
+  margin:10px auto;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.foot{margin-top:18px;color:var(--muted);font-size:12.5px;text-align:center}
+.foot a{margin:0 6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <a class="brand" href="/"><img src="/static/logo.png" alt=""> Vanormous</a>
+  </div>
+  <div class="card">
+    <h1 id="title">Оплата заказа</h1>
+    <div id="spinner" class="spinner"></div>
+    <div id="state" class="state wait">Проверяем статус оплаты…</div>
+    <div id="orderLine" class="muted"></div>
+    <p id="hint" style="margin-top:14px">Не закрывайте страницу — статус обновится автоматически.</p>
+    <a class="btn" href="/">Вернуться в каталог</a>
+    <p style="margin-top:16px;font-size:13px">Вопросы по оплате: Telegram <a href="https://t.me/VanormousHuds" target="_blank" rel="noopener">@VanormousHuds</a>, e-mail <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a>.</p>
+  </div>
+  <div class="foot">
+    <a href="/">Каталог</a> · <a href="/tariffs">Цены и тарифы</a> · <a href="/privacy">Политика конфиденциальности</a> · <a href="/terms">Пользовательское соглашение</a>
+  </div>
+</div>
+<script>
+(function(){
+  const params = new URLSearchParams(location.search);
+  const order = (params.get('order') || '').trim();
+  let token = (params.get('token') || '').trim();
+  const returnStatus = (params.get('status') || '').trim();
+  if (!token){
+    try {
+      const saved = JSON.parse(localStorage.getItem('vanormous_last_order') || '{}');
+      if (saved && saved.order_id === order && saved.confirm_token) token = saved.confirm_token;
+    } catch(e){}
+  }
+  const $ = id => document.getElementById(id);
+  function setState(text, cls, showSpinner){
+    $('state').textContent = text;
+    $('state').className = 'state ' + (cls || 'wait');
+    $('spinner').style.display = showSpinner ? 'block' : 'none';
+  }
+  if (order) $('orderLine').textContent = 'Заказ: ' + order;
+  if (!order || !token){
+    setState('Не удалось открыть данные заказа', 'err', false);
+    $('hint').textContent = 'Вернитесь в каталог и попробуйте оформить заказ заново. Если оплата уже прошла — напишите в поддержку.';
+    return;
+  }
+  let attempts = 0;
+  let stopped = false;
+  async function check(){
+    if (stopped) return;
+    try {
+      const r = await fetch('/api/order/status?order=' + encodeURIComponent(order) + '&token=' + encodeURIComponent(token), {cache: 'no-store'});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Не удалось проверить статус оплаты');
+      if (d.paid){
+        stopped = true;
+        setState('Оплата подтверждена', 'ok', false);
+        $('hint').textContent = 'Спасибо! Мы уже получили подтверждение платежа и передадим подарок в Telegram в ближайшее время.';
+        return;
+      }
+      if (String(d.payment_status || '').toUpperCase() === 'CANCELED'){
+        stopped = true;
+        setState('Оплата отменена', 'err', false);
+        $('hint').textContent = 'Платёж был отменён или не завершён. Вернитесь в каталог и попробуйте оформить заказ снова.';
+        return;
+      }
+      if (returnStatus === 'fail' && attempts === 0){
+        $('hint').textContent = 'Оплата пока не подтверждена. Ждём обновление статуса от платёжной системы…';
+      }
+      attempts++;
+      if (attempts > 40){
+        setState('Статус пока не подтверждён', 'wait', false);
+        $('hint').textContent = 'Если вы уже оплатили заказ, он подтвердится после получения уведомления от Platega. Если оплата не прошла — вернитесь в каталог и попробуйте снова.';
+        return;
+      }
+      setState('Ожидаем подтверждение оплаты…', 'wait', true);
+      setTimeout(check, 2500);
+    } catch(e){
+      attempts++;
+      if (attempts > 40){
+        setState('Не удалось проверить статус', 'err', false);
+        $('hint').textContent = 'Если вы уже оплатили заказ, напишите в поддержку с номером заказа.';
+        return;
+      }
+      setTimeout(check, 3000);
+    }
+  }
+  check();
+})();
+</script>
+</body>
+</html>

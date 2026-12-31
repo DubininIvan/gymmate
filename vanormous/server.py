@@ -174,6 +174,16 @@ TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 TELEGRAM_ADMIN_CHAT_IDS = (os.environ.get("TELEGRAM_ADMIN_CHAT_IDS") or "").strip()
 BOT_API_SECRET = (os.environ.get("BOT_API_SECRET") or "").strip()
+PLATEGA_MERCHANT_ID = (os.environ.get("PLATEGA_MERCHANT_ID") or "").strip()
+PLATEGA_SECRET = (os.environ.get("PLATEGA_SECRET") or "").strip()
+PLATEGA_API_URL = (os.environ.get("PLATEGA_API_URL") or "https://api.payplatform.cc").strip().rstrip("/")
+PUBLIC_BASE_URL = (os.environ.get("PUBLIC_BASE_URL") or "https://vanormous.onrender.com").strip().rstrip("/")
+PLATEGA_METHODS = {
+    2: "СБП (QR-код)",
+    11: "Банковская карта",
+    14: "SberPay",
+    13: "Криптовалюта (TON/USDT)",
+}
 DEFAULT_TELEGRAM_ADMIN_CHAT_IDS = ("8465608113", "8704905776")
 ADMIN_PANEL_SLUG = re.sub(
     r"[^a-zA-Z0-9_-]", "",
@@ -516,6 +526,11 @@ def tariffs_page():
 @app.get("/unavailable")
 def unavailable_page():
     return send_from_directory(STATIC_DIR, "unavailable.html")
+
+
+@app.get("/payment-result")
+def payment_result_page():
+    return send_from_directory(STATIC_DIR, "payment-result.html")
 
 
 @app.before_request
@@ -960,7 +975,8 @@ def init_db():
         ("taken_at", "TEXT"), ("completed_at", "TEXT"), ("rejected_reason", "TEXT"),
         ("updated_at", "TEXT"), ("source", "TEXT"), ("email", "TEXT"),
         ("requisite_id", "TEXT"), ("requisites_text", "TEXT"), ("items_json", "TEXT"),
-        ("confirm_token", "TEXT"),
+        ("confirm_token", "TEXT"), ("payment_provider", "TEXT"), ("payment_id", "TEXT"),
+        ("payment_url", "TEXT"), ("payment_status", "TEXT"), ("payment_method_code", "INTEGER"),
     ]
     for col, typ in extra_cols:
         if col not in cols:
@@ -1492,6 +1508,157 @@ def _order_by_public(db, public_id):
     return db.execute("SELECT * FROM orders WHERE public_id=?", (public_id,)).fetchone()
 
 
+def _row_val(row, key, default=""):
+    try:
+        if row is not None and key in row.keys():
+            value = row[key]
+            return default if value is None else value
+    except Exception:
+        pass
+    return default
+
+
+def _platega_configured():
+    return bool(PLATEGA_MERCHANT_ID and PLATEGA_SECRET)
+
+
+def _platega_method_code(data):
+    try:
+        code = int(data.get("payment_method_code") or data.get("paymentMethod") or 0)
+    except (TypeError, ValueError):
+        code = 0
+    if code in PLATEGA_METHODS:
+        return code
+    raw = str(data.get("method") or "").strip().lower()
+    if "карт" in raw:
+        return 11
+    if "сбер" in raw or "sber" in raw:
+        return 14
+    if "тон" in raw or "крипт" in raw or "ton" in raw or "crypto" in raw:
+        return 13
+    if "сбп" in raw or "sbp" in raw:
+        return 2
+    return 0
+
+
+def _platega_request(method, path, payload=None):
+    if not _platega_configured():
+        return None, "Онлайн-оплата временно недоступна"
+    data = None
+    headers = {
+        "X-MerchantId": PLATEGA_MERCHANT_ID,
+        "X-Secret": PLATEGA_SECRET,
+        "Accept": "application/json",
+        "User-Agent": UA,
+    }
+    if payload is not None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(PLATEGA_API_URL + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+        try:
+            return (json.loads(raw) if raw else {}), None
+        except Exception:
+            return None, "Некорректный ответ платёжной системы"
+    except urllib.error.HTTPError as exc:
+        try:
+            err = json.loads(exc.read().decode("utf-8", "replace"))
+        except Exception:
+            err = {}
+        msg = err.get("message") or err.get("error") or ("HTTP " + str(exc.code))
+        print("platega api error:", exc.code, msg)
+        return None, str(msg)
+    except Exception as exc:
+        print("platega api error:", exc)
+        return None, "Платёжная система недоступна"
+
+
+def _platega_create_payment(public_id, amount_rub, method_code, token):
+    if not _platega_configured():
+        return None, "Онлайн-оплата временно недоступна"
+    if method_code not in PLATEGA_METHODS:
+        return None, "Выберите способ оплаты"
+    try:
+        amount = round(float(amount_rub or 0), 2)
+    except (TypeError, ValueError):
+        amount = 0
+    if amount <= 0:
+        return None, "Неверная сумма заказа"
+    base = PUBLIC_BASE_URL
+    order_q = urllib.parse.quote(str(public_id))
+    token_q = urllib.parse.quote(str(token or ""))
+    body = {
+        "paymentMethod": int(method_code),
+        "paymentDetails": {"amount": amount, "currency": "RUB"},
+        "description": "Оплата заказа " + str(public_id),
+        "return": base + "/payment-result?order=" + order_q + "&token=" + token_q + "&status=success",
+        "failedUrl": base + "/payment-result?order=" + order_q + "&token=" + token_q + "&status=fail",
+        "payload": str(public_id),
+    }
+    data, err = _platega_request("POST", "/transaction/process", body)
+    if err:
+        return None, err
+    tx_id = str(data.get("transactionId") or data.get("transaction_id") or "").strip()
+    redirect = str(data.get("redirect") or data.get("paymentUrl") or "").strip()
+    if not tx_id or not redirect:
+        return None, "Платёжная система не вернула ссылку на оплату"
+    return {
+        "transaction_id": tx_id,
+        "redirect": redirect,
+        "status": str(data.get("status") or "PENDING").upper(),
+        "expires_in": str(data.get("expiresIn") or ""),
+    }, None
+
+
+def _platega_get_transaction(transaction_id):
+    if not transaction_id:
+        return None, "Нет ID платежа"
+    return _platega_request("GET", "/transaction/" + urllib.parse.quote(str(transaction_id)))
+
+
+def _platega_apply_status(db, row, new_payment_status, amount=None, currency=None,
+                          tx_id=None, source="Platega", note=""):
+    status_upper = str(new_payment_status or "").strip().upper()
+    if not status_upper:
+        return False, ""
+    if amount is not None:
+        try:
+            amount_f = float(amount)
+        except (TypeError, ValueError):
+            amount_f = None
+        expected = float(row["price_rub"] or 0)
+        if amount_f is None or abs(amount_f - expected) > 0.01:
+            _log_event(db, row["id"], source, "payment_mismatch", row["status"], row["status"],
+                       "Сумма платежа " + str(amount) + " не совпадает с заказом " + str(expected))
+            db.commit()
+            return False, "amount_mismatch"
+    if currency and str(currency).strip().upper() != str(row["currency"] or "RUB").strip().upper():
+        _log_event(db, row["id"], source, "payment_currency_mismatch", row["status"], row["status"],
+                   "Валюта платежа " + str(currency) + " не совпадает с валютой заказа")
+        db.commit()
+        return False, "currency_mismatch"
+    now = datetime.now().isoformat(timespec="seconds")
+    payment_id = str(tx_id or _row_val(row, "payment_id", "") or "")
+    db.execute(
+        "UPDATE orders SET payment_status=?, payment_id=COALESCE(NULLIF(payment_id,''), ?), updated_at=? WHERE id=?",
+        (status_upper, payment_id, now, row["id"]),
+    )
+    changed = False
+    if status_upper == "CONFIRMED":
+        if row["status"] not in (STATUS_PAID, STATUS_WORK, STATUS_DONE):
+            _apply_status(db, row, STATUS_PAID, source, note or "Оплата подтверждена через Platega")
+            changed = True
+    elif status_upper == "CANCELED":
+        _log_event(db, row["id"], source, "payment_canceled", row["status"], row["status"], note or "Платёж отменён")
+    elif status_upper in ("CHARGEBACKED", "DISPUTED", "PARTIALLY_REFUNDED"):
+        _log_event(db, row["id"], source, "payment_" + status_upper.lower(), row["status"], row["status"],
+                   note or ("Статус платежа Platega: " + status_upper))
+    db.commit()
+    return changed, ""
+
+
 def _new_public_id(db):
     for _ in range(10):
         pid = "VN-" + secrets.token_hex(5).upper()
@@ -1583,6 +1750,14 @@ def _order_json(row):
     d["source"] = d.get("source") or "site"
     d["requisite_id"] = d.get("requisite_id") or ""
     d["requisites_text"] = d.get("requisites_text") or ""
+    d["payment_provider"] = d.get("payment_provider") or ""
+    d["payment_id"] = d.get("payment_id") or ""
+    d["payment_url"] = d.get("payment_url") or ""
+    d["payment_status"] = d.get("payment_status") or ""
+    try:
+        d["payment_method_code"] = int(d.get("payment_method_code") or 0)
+    except (TypeError, ValueError):
+        d["payment_method_code"] = 0
     raw_items = d.get("items_json")
     try:
         d["items"] = json.loads(raw_items) if raw_items else []
@@ -1779,11 +1954,11 @@ def _notify_new_order(o, worker_chat_id=None):
         _telegram_async(worker_chat_id, "Вам новый заказ\n\n" + text)
 
 
-def _notify_payment_confirmed(o, worker_chat_id=None):
-    text = _order_notify_text(o) + "\n\nСтатус: клиент подтвердил оплату."
-    _telegram_async_admins("Оплата подтверждена клиентом\n\n" + text)
+def _notify_payment_confirmed(o, worker_chat_id=None, label="клиент подтвердил оплату"):
+    text = _order_notify_text(o) + "\n\nСтатус: " + str(label) + "."
+    _telegram_async_admins("Оплата подтверждена\n\n" + text)
     if worker_chat_id:
-        _telegram_async(worker_chat_id, "Клиент подтвердил оплату\n\n" + text)
+        _telegram_async(worker_chat_id, "Оплата подтверждена\n\n" + text)
 
 
 def _notify_worker_status(o, action, worker_name, note=""):
@@ -1809,8 +1984,6 @@ def _worker_chat_id(db, worker_id):
 
 @app.post("/api/order")
 def api_order():
-    if PAYMENTS_UNAVAILABLE:
-        return jsonify({"ok": False, "error": "Временно недоступно"}), 503
     order_bucket = "order:" + _client_ip()
     wait = _login_retry_after(order_bucket, 20, LOGIN_FAIL_WINDOW)
     if wait:
@@ -1903,48 +2076,57 @@ def api_order():
         price_ton = round(sum(it["price_ton"] for it in items), 4)
         price_usd = round(sum(it["price_usd"] for it in items), 2)
         price_rub = round(sum(it["price_rub"] for it in items), 2)
-    method_raw = (data.get("method") or "").strip()
     if not price_usd and price_ton:
         price_usd = round(price_ton * rates().get("ton_usd", 0), 2)
     comment = (data.get("comment") or "").strip()[:500]
-
-    db = get_db()
-    requisite = _pick_requisite(db, method_raw or "СБП")
-    if not requisite:
-        db.close()
-        return jsonify({"ok": False, "error": "Нет доступных реквизитов для оплаты"}), 503
-    payment, requisites_text, pay_message = _payment_from_requisite(requisite, price_rub, price_ton)
-    method = payment.get("method") or "СБП"
-    currency = payment.get("currency") or "RUB"
-    message = (f"Заказ принят. На оплату отведено {PAYMENT_MINUTES} минут. " + pay_message +
-               " После поступления оплаты с вами свяжутся по указанному контакту. "
-               "Передача подарка занимает некоторое время — пожалуйста, ожидайте.")
+    method_code = _platega_method_code(data)
+    if not _platega_configured():
+        return jsonify({"ok": False, "error": "Онлайн-оплата временно недоступна"}), 503
+    if method_code not in PLATEGA_METHODS:
+        return jsonify({"ok": False, "error": "Выберите способ оплаты"}), 400
+    if not (price_rub > 0 and price_rub <= 10_000_000):
+        return jsonify({"ok": False, "error": "Неверная сумма заказа"}), 400
+    if price_rub > 30000 and method_code != 13:
+        return jsonify({"ok": False, "error": "Для заказов свыше 30 000 ₽ доступна только оплата криптовалютой"}), 400
+    method = PLATEGA_METHODS[method_code]
+    currency = "RUB"
     r = rates()
     ton_rub = r["ton_usd"] * r["usd_rub"]
     base_rub = round(base_ton * ton_rub, 2) if base_ton else round(price_rub / 1.0, 2)
     profit_rub = round(price_rub - base_rub, 2) if price_rub else 0.0
+
+    db = get_db()
+    public_id = _new_public_id(db)
+    confirm_token = secrets.token_urlsafe(32)
+    payment_data, pay_err = _platega_create_payment(public_id, price_rub, method_code, confirm_token)
+    if pay_err or not payment_data:
+        db.close()
+        return jsonify({"ok": False, "error": "Не удалось создать платёж. Попробуйте позже."}), 502
+    tx_id = payment_data["transaction_id"]
+    payment_url = payment_data["redirect"]
+    payment_status = payment_data["status"]
+    payment_note = "Platega — " + method + " · " + payment_url
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, slug, item_name, model, backdrop, platform, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, email, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (now, slug, name, model, backdrop, platform, serial, base_ton,
+        "INSERT INTO orders (created_at, public_id, confirm_token, slug, item_name, model, backdrop, platform, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, email, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json, source, payment_provider, payment_id, payment_url, payment_status, payment_method_code)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (now, public_id, confirm_token, slug, name, model, backdrop, platform, serial, base_ton,
          price_ton, price_usd, price_rub, currency, contact, email, method, comment, STATUS_NEW,
-         worker_id, base_rub, profit_rub, 0.0, now,
-         requisite.get("id") or "", requisites_text, json.dumps(items, ensure_ascii=False)),
+         worker_id, base_rub, profit_rub, 0.0, now, "", payment_note,
+         json.dumps(items, ensure_ascii=False), "site", "platega", tx_id, payment_url,
+         payment_status, method_code),
     )
-    public_id = _new_public_id(db)
-    confirm_token = secrets.token_urlsafe(32)
-    db.execute("UPDATE orders SET public_id=?, confirm_token=? WHERE id=?", (public_id, confirm_token, oid))
-    _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен")
+    _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен, платёж Platega " + tx_id)
     db.commit()
     worker_chat = _worker_chat_id(db, worker_id)
     db.close()
+    message = "Заказ создан. Вы будете перенаправлены на защищённую страницу оплаты Platega. После оплаты заказ подтверждается автоматически."
     _notify_new_order({
-        "public_id": public_id, "item_name": name, "model": model, "backdrop": backdrop, "platform": platform, "serial": serial,
-        "price_rub": price_rub, "price_ton": price_ton, "method": method, "currency": currency,
-        "contact": contact, "email": email, "comment": comment, "created_at": now,
-        "requisites_text": requisites_text, "items": items,
+        "public_id": public_id, "item_name": name, "model": model, "backdrop": backdrop, "platform": platform,
+        "serial": serial, "price_rub": price_rub, "price_ton": price_ton, "method": method,
+        "currency": currency, "contact": contact, "email": email, "comment": comment,
+        "created_at": now, "requisites_text": payment_note, "items": items,
     }, worker_chat)
     created_ts = _parse_ts(now)
     return jsonify({
@@ -1954,8 +2136,10 @@ def api_order():
         "status": STATUS_NEW,
         "method": method,
         "currency": currency,
-        "requisites_text": requisites_text,
-        "payment": payment,
+        "amount_rub": price_rub,
+        "payment_url": payment_url,
+        "transaction_id": tx_id,
+        "payment_status": payment_status,
         "message": message,
         "items_count": len(items),
         "payment_minutes": PAYMENT_MINUTES,
@@ -1964,46 +2148,118 @@ def api_order():
     })
 
 
-@app.post("/api/order/confirm")
-def api_order_confirm():
-    data = request.get_json(force=True, silent=True) or {}
-    order_id = str(data.get("order_id") or "").strip()
-    confirm_token = str(data.get("confirm_token") or "").strip()
-    if not order_id or not confirm_token:
-        return jsonify({"ok": False, "error": "Не указан номер заказа или токен подтверждения"}), 400
+def _notify_confirmed_row(row, worker_chat_id=None):
+    if not row:
+        return
+    _notify_payment_confirmed({
+        "public_id": row["public_id"], "item_name": row["item_name"], "model": row["model"],
+        "backdrop": _row_val(row, "backdrop", ""), "platform": _row_val(row, "platform", ""),
+        "serial": row["serial"], "price_rub": row["price_rub"], "price_ton": row["price_ton"],
+        "method": row["method"], "currency": row["currency"], "contact": row["contact"],
+        "email": _row_val(row, "email", ""), "requisites_text": _row_val(row, "requisites_text", ""),
+        "comment": row["comment"], "created_at": row["created_at"],
+        "payment_id": _row_val(row, "payment_id", ""),
+    }, worker_chat_id, "оплата подтверждена Platega")
+
+
+@app.get("/api/order/status")
+def api_order_status():
+    order_id = (request.args.get("order") or request.args.get("order_id") or "").strip()
+    token = (request.args.get("token") or "").strip()
+    if not order_id or not token:
+        return jsonify({"ok": False, "error": "Не указан номер заказа или токен"}), 400
     db = get_db()
     row = _order_by_public(db, order_id)
     if not row:
         db.close()
         return jsonify({"ok": False, "error": "Заказ не найден"}), 404
-    stored = (row["confirm_token"] if "confirm_token" in row.keys() else "") or ""
-    if not stored or not secrets.compare_digest(confirm_token, stored):
+    stored = _row_val(row, "confirm_token", "")
+    if not stored or not secrets.compare_digest(token, stored):
         db.close()
-        return jsonify({"ok": False, "error": "Неверный токен подтверждения заказа"}), 403
-    changed = False
-    if row["status"] not in (STATUS_PAID, STATUS_WORK, STATUS_DONE):
-        _apply_status(db, row, STATUS_PAID, "Клиент", "Клиент нажал «Подтвердить оплату»")
-        changed = True
-    db.commit()
+        return jsonify({"ok": False, "error": "Неверный токен заказа"}), 403
+    if _row_val(row, "payment_provider", "") == "platega" and _row_val(row, "payment_id", "") and row["status"] not in (STATUS_PAID, STATUS_WORK, STATUS_DONE):
+        tx_data, tx_err = _platega_get_transaction(_row_val(row, "payment_id", ""))
+        if tx_data:
+            pdet = tx_data.get("paymentDetails") or {}
+            changed, apply_err = _platega_apply_status(
+                db, row, tx_data.get("status"), amount=pdet.get("amount"), currency=pdet.get("currency"),
+                tx_id=_row_val(row, "payment_id", ""), source="Platega",
+                note="Статус получен через API Platega",
+            )
+            if changed:
+                fresh = _order_by_public(db, order_id)
+                worker_chat = _worker_chat_id(db, row["worker_id"])
+                if fresh:
+                    _notify_confirmed_row(fresh, worker_chat)
+            row = _order_by_public(db, order_id)
+    out = _order_json(row) if row else {}
+    db.close()
+    paid = out.get("status") in (STATUS_PAID, STATUS_WORK, STATUS_DONE)
+    payment_status = out.get("payment_status", "")
+    if paid:
+        message = "Оплата подтверждена. Мы передадим подарок в Telegram в ближайшее время."
+    elif payment_status == "CANCELED":
+        message = "Оплата отменена. Вы можете попробовать снова."
+    else:
+        message = "Ожидаем подтверждение оплаты от платёжной системы…"
+    return jsonify({
+        "ok": True, "order_id": order_id, "status": out.get("status"),
+        "payment_status": payment_status, "payment_provider": out.get("payment_provider", ""),
+        "payment_id": out.get("payment_id", ""), "payment_url": out.get("payment_url", ""),
+        "amount_rub": out.get("price_rub"), "method": out.get("method"),
+        "paid": paid, "message": message,
+    })
+
+
+@app.post("/api/platega/callback")
+@app.post("/webhook/platega")
+def platega_callback():
+    supplied_merchant = (request.headers.get("X-MerchantId") or "").strip()
+    supplied_secret = (request.headers.get("X-Secret") or "").strip()
+    if (not _platega_configured()
+            or not secrets.compare_digest(supplied_merchant, PLATEGA_MERCHANT_ID)
+            or not secrets.compare_digest(supplied_secret, PLATEGA_SECRET)):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    data = request.get_json(force=True, silent=True) or {}
+    tx_id = str(data.get("id") or "").strip()
+    payload_order = str(data.get("payload") or "").strip()
+    status = str(data.get("status") or "").strip().upper()
+    if not tx_id and not payload_order:
+        return jsonify({"ok": False, "error": "bad payload"}), 400
+    db = get_db()
+    row = None
+    if tx_id:
+        row = db.execute("SELECT * FROM orders WHERE payment_id=?", (tx_id,)).fetchone()
+    if not row and payload_order:
+        row = _order_by_public(db, payload_order)
+    if not row:
+        db.close()
+        print("platega callback: order not found", tx_id, payload_order)
+        return jsonify({"ok": True}), 200
+    changed, apply_err = _platega_apply_status(
+        db, row, status, amount=data.get("amount"), currency=data.get("currency"),
+        tx_id=tx_id, source="Platega", note="Callback Platega",
+    )
+    fresh = _order_by_public(db, row["public_id"])
     worker_chat = _worker_chat_id(db, row["worker_id"])
     db.close()
-    if changed:
-        _notify_payment_confirmed({
-            "public_id": row["public_id"], "item_name": row["item_name"], "model": row["model"],
-            "backdrop": (row["backdrop"] if "backdrop" in row.keys() else "") or "",
-            "platform": (row["platform"] if "platform" in row.keys() else "") or "",
-            "serial": row["serial"], "price_rub": row["price_rub"], "price_ton": row["price_ton"],
-            "method": row["method"], "currency": row["currency"], "contact": row["contact"],
-            "email": (row["email"] if "email" in row.keys() else "") or "",
-            "requisites_text": (row["requisites_text"] if "requisites_text" in row.keys() else "") or "",
-            "comment": row["comment"], "created_at": row["created_at"],
-        }, worker_chat)
+    if apply_err:
+        _telegram_async_admins(
+            "⚠️ Platega: платёж " + tx_id + " не подтверждён для заказа " +
+            str(row["public_id"]) + ": " + apply_err
+        )
+        return jsonify({"ok": True}), 200
+    if changed and fresh:
+        _notify_confirmed_row(fresh, worker_chat)
+    return jsonify({"ok": True}), 200
+
+
+@app.post("/api/order/confirm")
+def api_order_confirm():
     return jsonify({
-        "ok": True,
-        "order_id": order_id,
-        "status": STATUS_PAID,
-        "message": "Спасибо! Мы проверим поступление средств и свяжемся с вами по указанному контакту.",
-    })
+        "ok": False,
+        "error": "Подтверждение оплаты выполняется автоматически платёжной системой Platega",
+    }), 410
 
 
 @app.post("/api/bot/register-admin")
@@ -2812,6 +3068,7 @@ def api_health():
         "status": "ok" if db_ok else "error",
         "db": "postgres" if USE_PG else "sqlite",
         "db_state": db_state,
+        "payments_configured": bool(_platega_configured()),
         "telegram_configured": bool(_telegram_token()),
         "requests_bot_configured": bool(REQUESTS_BOT_TOKEN),
         "requests_bot_polling": bool(_rb_poll_state.get("running")),
