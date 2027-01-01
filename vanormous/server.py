@@ -525,7 +525,13 @@ def tariffs_page():
 
 @app.get("/unavailable")
 def unavailable_page():
-    return send_from_directory(STATIC_DIR, "unavailable.html")
+    # Старые закэшированные страницы могут вести сюда при нажатии «Оплатить».
+    # Возвращаем пользователя на свежую главную в обход старого кэша.
+    resp = redirect("/?fresh=1", code=302)
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
 
 
 @app.get("/payment-result")
@@ -572,10 +578,13 @@ def _security_headers(resp):
     resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if request.is_secure or (request.headers.get("X-Forwarded-Proto") or "").lower() == "https":
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if sensitive:
+    if sensitive or resp.mimetype == "text/html":
+        # HTML-страницы не кэшируем, иначе пользователи и Telegram WebView
+        # остаются на старой версии сайта с неработающей оплатой.
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
         resp.headers["Pragma"] = "no-cache"
         resp.headers["Expires"] = "0"
+    if sensitive:
         resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     return resp
 
