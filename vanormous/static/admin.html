@@ -154,6 +154,11 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#26304d;color:#fff;
   padding:11px 18px;border-radius:12px;font-size:13.5px;opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.notif-stack{position:fixed;right:14px;top:calc(env(safe-area-inset-top) + 78px);z-index:98;display:flex;flex-direction:column;gap:8px;max-width:min(360px,calc(100vw - 28px));pointer-events:none}
+.notif-item{pointer-events:auto;background:#26304d;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.35;box-shadow:0 10px 30px rgba(0,0,0,.35);animation:notifIn .25s ease both;cursor:pointer}
+.notif-item.paid{border-left-color:var(--green)}
+@keyframes notifIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+@media(max-width:600px){.notif-stack{right:8px;top:calc(env(safe-area-inset-top) + 74px);max-width:calc(100vw - 16px)}}
 .empty{padding:26px;text-align:center;color:var(--muted)}
 @media(max-width:600px){
   .cards{grid-template-columns:repeat(2,1fr)}
@@ -192,6 +197,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
         <div class="logo"><img class="ic" src="/static/logo.png" alt=""><div>Vanormous<small>кабинет администратора</small></div></div>
         <div class="hspace"></div>
         <a class="hbtn" href="/" target="_blank" style="text-decoration:none">Витрина ↗</a>
+        <button class="hbtn" id="notifBtn" style="display:none">Уведомления <span id="notifBadge" class="tab-badge" style="display:none">0</span></button>
         <button class="hbtn" id="refreshBtn">Обновить</button>
         <button class="hbtn" id="logoutAllBtn">Выйти везде</button>
         <button class="hbtn" id="logoutBtn">Выйти</button>
@@ -203,6 +209,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 </div>
 
 <div class="modal-bg" id="modal"><div class="modal" id="modalBox"></div></div>
+<div class="notif-stack" id="notifStack"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -262,6 +269,11 @@ let WORKERS = [];
 let ORDERS = [];
 let FILTERS = { status: '', worker_id: '', q: '' };
 let DONE_Q = '';
+let ADMIN_NOTIFS = [];
+let NOTIF_LAST_ID = 0;
+let NOTIF_READY = false;
+let NOTIF_UNREAD = 0;
+try { NOTIF_LAST_ID = Number(localStorage.getItem('vn_admin_notif_last') || 0) || 0; } catch(e){}
 
 const TABS = [
   ['overview', 'Обзор'],
@@ -279,6 +291,62 @@ function toast(msg){
   t.classList.add('show');
   clearTimeout(t._tm);
   t._tm = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function updateNotifBadge(){
+  const btn = $('notifBtn'), badge = $('notifBadge');
+  if (!btn || !badge) return;
+  btn.style.display = 'inline-block';
+  if (NOTIF_UNREAD > 0){ badge.style.display = 'inline-block'; badge.textContent = String(NOTIF_UNREAD); }
+  else { badge.style.display = 'none'; badge.textContent = '0'; }
+}
+function showAdminNotif(n){
+  const stack = $('notifStack');
+  if (!stack || !n) return;
+  const el = document.createElement('div');
+  el.className = 'notif-item' + (n.kind === 'order_paid' ? ' paid' : '');
+  el.textContent = n.text || '';
+  el.title = 'Нажмите, чтобы скрыть';
+  el.onclick = () => el.remove();
+  stack.appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.remove(); }, 15000);
+}
+function showNotificationsModal(items){
+  const box = $('modalBox');
+  box.innerHTML = '<button class="close" id="mClose">×</button><h2 style="padding-right:30px">Уведомления</h2>' +
+    (items && items.length ? items.map(n =>
+      '<div style="padding:10px 0;border-bottom:1px solid var(--line);font-size:13px">' +
+      '<div>' + esc(n.text || '') + '</div>' +
+      '<div class="muted small" style="margin-top:4px">' + mdt(n.created_ts) + '</div></div>'
+    ).join('') : '<div class="empty">Уведомлений пока нет</div>');
+  $('modal').classList.add('show');
+  $('mClose').onclick = closeModal;
+  $('modal').onclick = (e) => { if (e.target === $('modal')) closeModal(); };
+}
+async function pollAdminNotifications(){
+  const app = $('app');
+  if (!app || app.style.display === 'none') return;
+  try {
+    const after = NOTIF_READY ? NOTIF_LAST_ID : 0;
+    const d = await api('/api/admin/notifications?after=' + encodeURIComponent(after));
+    const items = d.items || [];
+    const maxId = Number(d.max_id || 0);
+    if (!NOTIF_READY){
+      NOTIF_READY = true;
+      NOTIF_LAST_ID = maxId;
+      try { localStorage.setItem('vn_admin_notif_last', String(maxId)); } catch(e){}
+      updateNotifBadge();
+      return;
+    }
+    if (!items.length) return;
+    items.forEach(n => { ADMIN_NOTIFS.unshift(n); showAdminNotif(n); });
+    ADMIN_NOTIFS = ADMIN_NOTIFS.slice(0, 60);
+    NOTIF_LAST_ID = Math.max(NOTIF_LAST_ID, ...items.map(n => Number(n.id) || 0));
+    NOTIF_UNREAD += items.length;
+    try { localStorage.setItem('vn_admin_notif_last', String(NOTIF_LAST_ID)); } catch(e){}
+    updateNotifBadge();
+    if (TAB === 'overview') loadOverview(true);
+    else if (TAB === 'orders') fetchOrders(true);
+  } catch(e){}
 }
 function copyText(text){
   const ok = () => toast('Скопировано');
@@ -394,6 +462,7 @@ function enterApp(){
   syncHeaderSpace();
   requestAnimationFrame(syncHeaderSpace);
   loadTab();
+  pollAdminNotifications();
 }
 
 /* ============ НАВИГАЦИЯ ============ */
@@ -1144,6 +1213,15 @@ $('logoutAllBtn').onclick = async () => {
   showLogin();
 };
 $('refreshBtn').onclick = () => loadTab();
+$('notifBtn').onclick = async () => {
+  try {
+    const d = await api('/api/admin/notifications?latest=1');
+    ADMIN_NOTIFS = d.items || [];
+    NOTIF_UNREAD = 0;
+    updateNotifBadge();
+    showNotificationsModal(ADMIN_NOTIFS);
+  } catch(e){ toast(e.message); }
+};
 
 (async function init(){
   try {
@@ -1168,6 +1246,11 @@ setInterval(() => {
   else if (TAB === 'workers') refreshWorkersSilent();
   else if (TAB === 'finance') loadFinance(true);
 }, 10000);
+setInterval(() => {
+  const appVisible = $('app').style.display !== 'none';
+  if (!appVisible || document.hidden) return;
+  pollAdminNotifications();
+}, 5000);
 </script>
 </body>
 </html>

@@ -1064,6 +1064,16 @@ def init_db():
             created_at TEXT
         )
     """)
+    db.execute(f"""
+        CREATE TABLE IF NOT EXISTS admin_notifications (
+            id {pk},
+            created_at TEXT,
+            kind TEXT,
+            order_public_id TEXT,
+            text TEXT,
+            dedupe_key TEXT UNIQUE
+        )
+    """)
     # Бот заявок на изменения
     db.execute("""
         CREATE TABLE IF NOT EXISTS cr_friends (
@@ -1956,6 +1966,8 @@ def _order_notify_text(o):
         "Клиент: " + str(o.get("contact") or "—"),
         "E-mail: " + str(o.get("email") or "—"),
     ])
+    if o.get("worker_name"):
+        lines.append("Работник: " + str(o.get("worker_name")))
     if o.get("requisites_text"):
         lines.append("Реквизиты оплаты: " + str(o.get("requisites_text")))
     if o.get("comment"):
@@ -1964,19 +1976,82 @@ def _order_notify_text(o):
     return "\n".join(lines)
 
 
-def _notify_new_order(o, worker_chat_id=None):
-    text = _order_notify_text(o)
-    _send_email_async("Новый заказ " + str(o.get("public_id") or "") + " — Vanormous", text)
-    _telegram_async_admins("Новый заказ\n\n" + text)
+def _worker_name(db, worker_id):
+    if not worker_id:
+        return ""
+    row = db.execute("SELECT name FROM workers WHERE id=?", (worker_id,)).fetchone()
+    if not row:
+        return ""
+    try:
+        return str(row["name"] or "")
+    except Exception:
+        return str(getattr(row, "name", "") or "")
+
+
+def _admin_notify(kind, order_public_id, text, dedupe_key=None):
+    try:
+        db = get_db()
+        key = str(dedupe_key or (str(kind) + ":" + str(order_public_id)))[:200]
+        exists = db.execute("SELECT 1 FROM admin_notifications WHERE dedupe_key=?", (key,)).fetchone()
+        if not exists:
+            db.execute(
+                "INSERT INTO admin_notifications (created_at, kind, order_public_id, text, dedupe_key) VALUES (?,?,?,?,?)",
+                (datetime.now().isoformat(timespec="seconds"), str(kind or "")[:40],
+                 str(order_public_id or "")[:80], str(text or "")[:1500], key),
+            )
+            db.commit()
+        db.close()
+    except Exception as exc:
+        print("admin notification error:", exc)
+
+
+def _notify_new_order(o, worker_chat_id=None, worker_name="", dedupe_key=None):
+    od = dict(o or {})
+    if worker_name and not od.get("worker_name"):
+        od["worker_name"] = worker_name
+    public_id = str(od.get("public_id") or "")
+    item_name = str(od.get("item_name") or "Заказ")
+    price_rub = od.get("price_rub") or 0
+    contact = str(od.get("contact") or "—")
+    worker = str(worker_name or od.get("worker_name") or "")
+    text = _order_notify_text(od)
+    if worker:
+        admin_title = "Назначен заказ"
+        subject = "Назначен заказ " + public_id + " — Vanormous"
+    else:
+        admin_title = "Новый заказ"
+        subject = "Новый заказ " + public_id + " — Vanormous"
+    _send_email_async(subject, text)
+    _telegram_async_admins(admin_title + "\n\n" + text)
     if worker_chat_id:
-        _telegram_async(worker_chat_id, "Вам новый заказ\n\n" + text)
+        _telegram_async(worker_chat_id, "Вам назначен заказ\n\n" + text)
+    admin_text = (
+        admin_title + " " + public_id + " — " + item_name + " · " + str(price_rub) + " ₽ · клиент " + contact +
+        (" · работник: " + worker if worker else " · работник не назначен")
+    )
+    _admin_notify(
+        "order_assigned" if worker else "order_new", public_id, admin_text,
+        dedupe_key=(dedupe_key or (("order_assigned:" if worker else "order_new:") + public_id)),
+    )
 
 
-def _notify_payment_confirmed(o, worker_chat_id=None, label="клиент подтвердил оплату"):
-    text = _order_notify_text(o) + "\n\nСтатус: " + str(label) + "."
+def _notify_payment_confirmed(o, worker_chat_id=None, label="клиент подтвердил оплату", worker_name=""):
+    od = dict(o or {})
+    if worker_name and not od.get("worker_name"):
+        od["worker_name"] = worker_name
+    public_id = str(od.get("public_id") or "")
+    text = _order_notify_text(od) + "\n\nСтатус: " + str(label) + "."
+    _send_email_async("Заказ " + public_id + " оплачен — Vanormous", text)
     _telegram_async_admins("Оплата подтверждена\n\n" + text)
     if worker_chat_id:
         _telegram_async(worker_chat_id, "Оплата подтверждена\n\n" + text)
+    item_name = str(od.get("item_name") or "Заказ")
+    worker = str(worker_name or od.get("worker_name") or "")
+    admin_text = (
+        "Заказ " + public_id + " оплачен — " + item_name + " · " + str(od.get("price_rub") or 0) +
+        " ₽ · клиент " + str(od.get("contact") or "—") + (" · работник: " + worker if worker else "")
+    )
+    _admin_notify("order_paid", public_id, admin_text, dedupe_key="order_paid:" + public_id)
 
 
 def _notify_worker_status(o, action, worker_name, note=""):
@@ -2142,6 +2217,7 @@ def api_order():
     _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен, платёж Platega " + tx_id)
     db.commit()
     worker_chat = _worker_chat_id(db, worker_id)
+    worker_name = _worker_name(db, worker_id)
     db.close()
     message = "Заказ создан. Вы будете перенаправлены на защищённую страницу оплаты Platega. После оплаты заказ подтверждается автоматически."
     _notify_new_order({
@@ -2149,7 +2225,7 @@ def api_order():
         "serial": serial, "price_rub": price_rub, "price_ton": price_ton, "method": method,
         "currency": currency, "contact": contact, "email": email, "comment": comment,
         "created_at": now, "requisites_text": payment_note, "items": items,
-    }, worker_chat)
+    }, worker_chat, worker_name)
     created_ts = _parse_ts(now)
     return jsonify({
         "ok": True,
@@ -2170,7 +2246,7 @@ def api_order():
     })
 
 
-def _notify_confirmed_row(row, worker_chat_id=None):
+def _notify_confirmed_row(row, worker_chat_id=None, worker_name=""):
     if not row:
         return
     _notify_payment_confirmed({
@@ -2181,7 +2257,8 @@ def _notify_confirmed_row(row, worker_chat_id=None):
         "email": _row_val(row, "email", ""), "requisites_text": _row_val(row, "requisites_text", ""),
         "comment": row["comment"], "created_at": row["created_at"],
         "payment_id": _row_val(row, "payment_id", ""),
-    }, worker_chat_id, "оплата подтверждена Platega")
+        "worker_name": worker_name or _row_val(row, "worker_name", ""),
+    }, worker_chat_id, "оплата подтверждена Platega", worker_name or _row_val(row, "worker_name", ""))
 
 
 @app.get("/api/order/status")
@@ -2211,8 +2288,9 @@ def api_order_status():
             if changed:
                 fresh = _order_by_public(db, order_id)
                 worker_chat = _worker_chat_id(db, row["worker_id"])
+                worker_name = _worker_name(db, row["worker_id"])
                 if fresh:
-                    _notify_confirmed_row(fresh, worker_chat)
+                    _notify_confirmed_row(fresh, worker_chat, worker_name)
             row = _order_by_public(db, order_id)
     out = _order_json(row) if row else {}
     db.close()
@@ -2274,6 +2352,7 @@ def platega_callback():
     )
     fresh = _order_by_public(db, row["public_id"])
     worker_chat = _worker_chat_id(db, row["worker_id"])
+    worker_name = _worker_name(db, row["worker_id"])
     db.close()
     if apply_err:
         _telegram_async_admins(
@@ -2282,7 +2361,7 @@ def platega_callback():
         )
         return jsonify({"ok": True}), 200
     if changed and fresh:
-        _notify_confirmed_row(fresh, worker_chat)
+        _notify_confirmed_row(fresh, worker_chat, worker_name)
     return jsonify({"ok": True}), 200
 
 
@@ -2364,13 +2443,14 @@ def api_bot_order():
     _log_event(db, oid, "Telegram-бот", "created", "", STATUS_NEW, "Заказ из Telegram-бота")
     db.commit()
     worker_chat = _worker_chat_id(db, worker_id)
+    worker_name = _worker_name(db, worker_id)
     db.close()
     _notify_new_order({
         "public_id": public_id, "item_name": name, "model": "", "serial": "",
         "price_rub": price_rub, "price_ton": 0, "method": method, "currency": currency,
         "contact": contact, "email": email, "comment": comment, "created_at": now,
         "requisites_text": requisites_text,
-    }, worker_chat)
+    }, worker_chat, worker_name)
     return jsonify({
         "ok": True, "order_id": public_id, "confirm_token": confirm_token, "price_rub": price_rub,
         "status": STATUS_NEW, "method": method, "currency": currency,
@@ -2611,6 +2691,43 @@ def api_admin_overview():
     })
 
 
+@app.get("/api/admin/notifications")
+def api_admin_notifications():
+    g = _admin_guard()
+    if g:
+        return g
+    try:
+        after = int(request.args.get("after") or 0)
+    except (TypeError, ValueError):
+        after = 0
+    latest = (request.args.get("latest") or "") == "1"
+    db = get_db()
+    if latest:
+        rows = db.execute(
+            "SELECT id, created_at, kind, order_public_id, text FROM admin_notifications ORDER BY id DESC LIMIT 50"
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT id, created_at, kind, order_public_id, text FROM admin_notifications "
+            "WHERE id>? ORDER BY id ASC LIMIT 50", (after,),
+        ).fetchall()
+    max_row = db.execute("SELECT COALESCE(MAX(id),0) AS m FROM admin_notifications").fetchone()
+    db.close()
+    try:
+        max_id = int(max_row["m"] or 0) if max_row else 0
+    except Exception:
+        max_id = 0
+    items = [{
+        "id": r["id"],
+        "created_at": r["created_at"] or "",
+        "created_ts": _parse_ts(r["created_at"]),
+        "kind": r["kind"] or "",
+        "order_public_id": r["order_public_id"] or "",
+        "text": r["text"] or "",
+    } for r in rows]
+    return jsonify({"ok": True, "items": items, "max_id": max_id})
+
+
 @app.get("/api/admin/orders")
 def api_admin_orders():
     g = _admin_guard()
@@ -2678,7 +2795,15 @@ def api_admin_order_update():
         db.commit()
         row = db.execute("SELECT o.*, w.name AS worker_name FROM orders o LEFT JOIN workers w ON w.id=o.worker_id WHERE o.id=?",
                          (order["id"],)).fetchone()
+        worker_chat = _worker_chat_id(db, wid) if wid else None
+        worker_name = _worker_name(db, wid) if wid else ""
+        order_data = _order_json(row) if row else None
         db.close()
+        if wid and order_data:
+            _notify_new_order(
+                order_data, worker_chat, worker_name,
+                dedupe_key="order_assigned:" + str(order["public_id"]) + ":" + str(wid) + ":" + str(int(time.time())),
+            )
         return jsonify({"ok": True, "order": _order_json(row)})
     mapping = {"confirm_payment": STATUS_PAID, "start": STATUS_WORK, "done": STATUS_DONE,
                "reject": STATUS_REJECT, "reopen": STATUS_WORK}
@@ -3101,6 +3226,7 @@ def api_health():
         "db": "postgres" if USE_PG else "sqlite",
         "db_state": db_state,
         "payments_configured": bool(_platega_configured()),
+        "email_configured": bool(_email_configured()),
         "telegram_configured": bool(_telegram_token()),
         "requests_bot_configured": bool(REQUESTS_BOT_TOKEN),
         "requests_bot_polling": bool(_rb_poll_state.get("running")),
