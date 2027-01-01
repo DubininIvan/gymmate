@@ -545,6 +545,135 @@ let cart = [];
 try { cart = JSON.parse(localStorage.getItem('vanormous_cart') || '[]'); if (!Array.isArray(cart)) cart = []; } catch(e){ cart = []; }
 let searchState = { items: [], nextCursor: null };
 
+/* ============ TELEGRAM MINI APP / CLOUD STORAGE ============ */
+let TG_APP = null;
+let TG_START_DONE = false;
+const TG_BOT_USERNAME = 'TheVanormousBot';
+function isTelegramContext(){
+  try {
+    return !!(window.TelegramWebviewProxy || /tgWebAppData=/.test(location.hash || '') || /tgWebAppData=/.test(location.search || ''));
+  } catch(e){ return false; }
+}
+function cloudGet(key, cb){
+  try {
+    if (TG_APP && TG_APP.CloudStorage && typeof TG_APP.CloudStorage.getItem === 'function'){
+      TG_APP.CloudStorage.getItem(key, function(err, val){ cb(err ? null : (val || null)); });
+      return;
+    }
+  } catch(e){}
+  cb(null);
+}
+function cloudSet(key, val){
+  try {
+    if (TG_APP && TG_APP.CloudStorage && typeof TG_APP.CloudStorage.setItem === 'function'){
+      TG_APP.CloudStorage.setItem(key, String(val));
+    }
+  } catch(e){}
+}
+function saveLastOrder(orderId, confirmToken){
+  const rec = {order_id: String(orderId || ''), confirm_token: String(confirmToken || ''), ts: Date.now()};
+  try { localStorage.setItem('vanormous_last_order', JSON.stringify(rec)); } catch(e){}
+  cloudSet('vanormous_last_order', JSON.stringify(rec));
+}
+function tgStartParam(){
+  try {
+    if (TG_APP && TG_APP.initDataUnsafe && TG_APP.initDataUnsafe.start_param) return String(TG_APP.initDataUnsafe.start_param);
+    const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    if (h.get('tgWebAppStartParam')) return h.get('tgWebAppStartParam');
+    const q = new URLSearchParams(location.search || '');
+    return q.get('tgWebAppStartParam') || '';
+  } catch(e){ return ''; }
+}
+function applyTelegramStartParam(){
+  if (TG_START_DONE) return;
+  const sp = tgStartParam();
+  if (!sp) return;
+  TG_START_DONE = true;
+  if (sp.indexOf('order_') === 0){
+    const rest = sp.slice(6);
+    const cut = rest.indexOf('_');
+    if (cut > 0){
+      const oid = rest.slice(0, cut), tok = rest.slice(cut + 1);
+      if (oid && tok){
+        saveLastOrder(oid, tok);
+        const url = '/payment-result?order=' + encodeURIComponent(oid) + '&token=' + encodeURIComponent(tok) + '&status=success';
+        try { history.replaceState(null, '', url); } catch(e){}
+        location.replace(url);
+        return;
+      }
+    }
+  } else if (sp.indexOf('cart_') === 0){
+    const code = sp.slice(5).trim();
+    if (code){
+      fetch('/api/cart-sync/' + encodeURIComponent(code), {cache: 'no-store'})
+        .then(r => r.json())
+        .then(function(d){
+          if (d && d.ok && Array.isArray(d.items) && d.items.length){
+            cart = d.items;
+            saveCart();
+            renderCart();
+            showView('cart');
+            toast('Корзина перенесена в Telegram');
+          }
+        }).catch(function(){});
+    }
+  }
+}
+function syncTelegramCloud(){
+  if (!TG_APP) return;
+  cloudGet('vanormous_cart', function(raw){
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch(e){}
+    const cloudItems = data ? (Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : null)) : null;
+    const cloudTs = data && data.ts ? Number(data.ts) : 0;
+    let localTs = 0;
+    try { localTs = Number(localStorage.getItem('vanormous_cart_ts') || 0) || 0; } catch(e){}
+    if (cloudItems && (cloudTs > localTs || (!cart.length && cloudItems.length))){
+      cart = cloudItems;
+      try {
+        localStorage.setItem('vanormous_cart', JSON.stringify(cart));
+        localStorage.setItem('vanormous_cart_ts', String(cloudTs || Date.now()));
+      } catch(e){}
+      updateCartBadge();
+      if (view === 'cart') renderCart();
+    } else if (cart.length && localTs >= cloudTs){
+      cloudSet('vanormous_cart', JSON.stringify({ts: localTs || Date.now(), items: cart}));
+    }
+  });
+  cloudGet('vanormous_last_order', function(raw){
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch(e){}
+    let local = {};
+    try { local = JSON.parse(localStorage.getItem('vanormous_last_order') || '{}') || {}; } catch(e){ local = {}; }
+    if (data && data.order_id && data.confirm_token && Number(data.ts || 0) > Number(local.ts || 0)){
+      try { localStorage.setItem('vanormous_last_order', JSON.stringify(data)); } catch(e){}
+    } else if (local.order_id && local.confirm_token && (!data || Number(local.ts || 0) >= Number(data.ts || 0))){
+      cloudSet('vanormous_last_order', JSON.stringify(local));
+    }
+  });
+}
+function initTelegramWebApp(){
+  if (!isTelegramContext()) return;
+  const start = function(){
+    try {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (!tg || TG_APP) return;
+      TG_APP = tg;
+      try { tg.ready(); tg.expand(); } catch(e){}
+      applyTelegramStartParam();
+      syncTelegramCloud();
+    } catch(e){}
+  };
+  if (window.Telegram && window.Telegram.WebApp){ start(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://telegram.org/js/telegram-web-app.js';
+  s.async = true;
+  s.onload = start;
+  s.onerror = function(){};
+  document.head.appendChild(s);
+  setTimeout(start, 4000);
+}
+
 function toast(msg){
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(()=>t.classList.remove('show'), 2200);
@@ -1181,7 +1310,12 @@ function updateCartBadge(){
   if (b) b.textContent = String(cart.length);
 }
 function saveCart(){
-  try { localStorage.setItem('vanormous_cart', JSON.stringify(cart)); } catch(e){}
+  const ts = Date.now();
+  try {
+    localStorage.setItem('vanormous_cart', JSON.stringify(cart));
+    localStorage.setItem('vanormous_cart_ts', String(ts));
+  } catch(e){}
+  cloudSet('vanormous_cart', JSON.stringify({ts: ts, items: cart}));
   updateCartBadge();
 }
 function addToCart(it){
@@ -1212,14 +1346,27 @@ function renderCart(){
     '</div>'
   ).join('');
   const tot = cartTotals();
+  const tgBtn = !isTelegramContext()
+    ? '<button class="btn-small btn-ghost" id="cartToTg" style="margin-top:8px">Открыть корзину в Telegram</button>'
+    : '';
   box.innerHTML = itemsHtml +
     '<div class="cart-total"><div><div class="muted small">Подарков: ' + cart.length + '</div><b>' + fmtNum(tot.rub) + ' ₽</b> <span class="muted small">≈ ' + fmtNum(tot.ton, 2) + ' TON</span></div>' +
     '<button class="btn-small btn-ghost" id="cartClear">Очистить корзину</button></div>' +
-    '<div class="cart-actions"><button class="btn-primary" id="cartCheckout">Оформить заказ одним платежом</button></div>' +
+    '<div class="cart-actions"><button class="btn-primary" id="cartCheckout">Оформить заказ одним платежом</button>' + tgBtn + '</div>' +
     '<div class="hint">Один заказ на все подарки. После нажатия «Оплатить» откроется защищённая страница оплаты Platega. Передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
   box.querySelectorAll('[data-cart-remove]').forEach(b => b.onclick = () => removeFromCart(b.dataset.cartRemove));
   $('cartClear').onclick = () => { if (cart.length && confirm('Очистить корзину?')){ cart = []; saveCart(); renderCart(); } };
   $('cartCheckout').onclick = () => openCheckout(cart.slice(), true);
+  if ($('cartToTg')) $('cartToTg').onclick = async () => {
+    try {
+      const r = await fetch('/api/cart-sync', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items: cart})
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok || !d.code) throw new Error(d.error || 'Не удалось подготовить корзину');
+      window.location.href = 'https://t.me/' + TG_BOT_USERNAME + '?startapp=' + encodeURIComponent('cart_' + d.code);
+    } catch(e){ toast(e.message || 'Не удалось открыть Telegram'); }
+  };
 }
 
 /* ================= КРАФТОВЫЙ ПОИСК ================= */
@@ -1802,11 +1949,7 @@ function openCheckout(items, isCart){
       });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error || 'Не удалось создать платёж');
-      try {
-        localStorage.setItem('vanormous_last_order', JSON.stringify({
-          order_id: d.order_id, confirm_token: d.confirm_token, ts: Date.now()
-        }));
-      } catch(e){}
+      saveLastOrder(d.order_id, d.confirm_token);
       if (!d.payment_url) throw new Error('Платёжная система не вернула ссылку на оплату');
       window.location.href = d.payment_url;
     } catch(e){
@@ -1889,6 +2032,7 @@ setInterval(() => {
 
 setupLotGrid($('lotsGrid'), () => lotsState.items);
 setupLotGrid($('searchGrid'), () => searchState.items);
+initTelegramWebApp();
 loadCatalog(false);
 </script>
 </body>

@@ -570,7 +570,7 @@ def _security_headers(resp):
         )
     resp.headers.setdefault(
         "Content-Security-Policy",
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; "
         "media-src 'self' https: blob:; frame-ancestors " + frame_ancestors + "; "
         "base-uri 'self'; form-action 'self'",
@@ -1081,6 +1081,14 @@ def init_db():
             order_public_id TEXT,
             text TEXT,
             dedupe_key TEXT UNIQUE
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS cart_sync (
+            code TEXT PRIMARY KEY,
+            created_at TEXT,
+            expires_ts REAL,
+            items_json TEXT
         )
     """)
     # Бот заявок на изменения
@@ -1807,6 +1815,41 @@ def _normalize_order_items(items):
     return out
 
 
+def _clean_cart_item(raw):
+    if not isinstance(raw, dict):
+        return None
+    name = str(raw.get("item_name") or raw.get("gift_name") or raw.get("title") or "").strip()[:200]
+    if not name:
+        return None
+    def _num(key):
+        try:
+            return float(raw.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    colors = raw.get("colors") if isinstance(raw.get("colors"), dict) else {}
+    safe_colors = {}
+    for k, v in list(colors.items())[:20]:
+        safe_colors[str(k)[:40]] = str(v)[:120]
+    return {
+        "id": str(raw.get("id") or "")[:100],
+        "slug": str(raw.get("slug") or "")[:80],
+        "item_name": name,
+        "gift_name": str(raw.get("gift_name") or name)[:200],
+        "serial": str(raw.get("serial") or "")[:40],
+        "model": str(raw.get("model") or "")[:200],
+        "model_display": str(raw.get("model_display") or "")[:260],
+        "backdrop": str(raw.get("backdrop") or "")[:120],
+        "platform": str(raw.get("platform") or "")[:60],
+        "symbol": str(raw.get("symbol") or "")[:80],
+        "thumb": _safe_item_thumb(raw.get("thumb") or raw.get("image") or raw.get("art")),
+        "colors": safe_colors,
+        "base_ton": _num("base_ton"),
+        "price_ton": _num("price_ton"),
+        "price_usd": _num("price_usd"),
+        "price_rub": _num("price_rub"),
+    }
+
+
 def _order_json(row):
     d = dict(row)
     d.pop("confirm_token", None)
@@ -2361,6 +2404,54 @@ def api_order_status():
         "image": out.get("image", ""), "created_ts": out.get("created_ts", 0),
         "paid": paid, "message": message,
     })
+
+
+@app.post("/api/cart-sync")
+def api_cart_sync():
+    data = request.get_json(force=True, silent=True) or {}
+    raw_items = data.get("items")
+    items = []
+    if isinstance(raw_items, list):
+        for raw in raw_items[:50]:
+            item = _clean_cart_item(raw)
+            if item:
+                items.append(item)
+    if not items:
+        return jsonify({"ok": False, "error": "Корзина пуста"}), 400
+    code = secrets.token_urlsafe(9)
+    now_ts = time.time()
+    db = get_db()
+    try:
+        db.execute("DELETE FROM cart_sync WHERE expires_ts < ?", (now_ts,))
+        db.execute(
+            "INSERT INTO cart_sync (code, created_at, expires_ts, items_json) VALUES (?,?,?,?)",
+            (code, datetime.now().isoformat(timespec="seconds"), now_ts + 24 * 3600,
+             json.dumps(items, ensure_ascii=False)),
+        )
+        db.commit()
+    finally:
+        db.close()
+    return jsonify({"ok": True, "code": code})
+
+
+@app.get("/api/cart-sync/<code>")
+def api_cart_sync_get(code):
+    db = get_db()
+    row = db.execute("SELECT * FROM cart_sync WHERE code=?", (str(code or "")[:80],)).fetchone()
+    if not row or float(row["expires_ts"] or 0) < time.time():
+        if row:
+            db.execute("DELETE FROM cart_sync WHERE code=?", (str(code or "")[:80],))
+            db.commit()
+        db.close()
+        return jsonify({"ok": False, "error": "Ссылка на корзину устарела"}), 404
+    try:
+        items = json.loads(row["items_json"] or "[]")
+    except Exception:
+        items = []
+    db.execute("DELETE FROM cart_sync WHERE code=?", (str(code or "")[:80],))
+    db.commit()
+    db.close()
+    return jsonify({"ok": True, "items": items})
 
 
 @app.post("/api/platega/callback")
