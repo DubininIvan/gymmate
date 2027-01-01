@@ -1771,6 +1771,42 @@ def _fmt_msk(value):
     return (datetime.fromtimestamp(ts, timezone.utc) + timedelta(hours=3)).strftime("%d.%m.%Y %H:%M МСК")
 
 
+def _safe_item_thumb(value):
+    value = str(value or "").strip()[:1000]
+    if not value:
+        return ""
+    if value.startswith("/static/"):
+        return value
+    if value.startswith("https://") or value.startswith("http://"):
+        return value
+    return ""
+
+
+def _thumb_for_slug(slug):
+    slug = re.sub(r"[^a-zA-Z0-9_-]", "", str(slug or ""))
+    if slug and os.path.isfile(os.path.join(STATIC_DIR, "thumbs", slug + ".webp")):
+        return "/static/thumbs/" + slug + ".webp"
+    return ""
+
+
+def _normalize_order_items(items):
+    out = []
+    if not isinstance(items, list):
+        return out
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        rec = dict(it)
+        thumb = _safe_item_thumb(
+            rec.get("thumb") or rec.get("image") or rec.get("art") or rec.get("thumb_url")
+        )
+        if not thumb:
+            thumb = _thumb_for_slug(rec.get("slug"))
+        rec["thumb"] = thumb
+        out.append(rec)
+    return out
+
+
 def _order_json(row):
     d = dict(row)
     d.pop("confirm_token", None)
@@ -1797,9 +1833,11 @@ def _order_json(row):
         d["payment_method_code"] = 0
     raw_items = d.get("items_json")
     try:
-        d["items"] = json.loads(raw_items) if raw_items else []
+        parsed_items = json.loads(raw_items) if raw_items else []
     except Exception:
-        d["items"] = []
+        parsed_items = []
+    d["items"] = _normalize_order_items(parsed_items)
+    d["image"] = (d["items"][0].get("thumb") if d["items"] else "") or _thumb_for_slug(d.get("slug"))
     return d
 
 
@@ -2124,6 +2162,7 @@ def api_order():
                 "backdrop": str(raw.get("backdrop") or "").strip()[:120],
                 "platform": str(raw.get("platform") or raw.get("venue") or "").strip()[:60],
                 "serial": str(raw.get("serial") or "").strip()[:40],
+                "thumb": _safe_item_thumb(raw.get("thumb") or raw.get("image") or raw.get("art") or raw.get("thumb_url")),
                 "base_ton": it_base_ton,
                 "price_ton": it_price_ton,
                 "price_usd": it_price_usd,
@@ -2147,6 +2186,7 @@ def api_order():
             "backdrop": (data.get("backdrop") or "").strip()[:120],
             "platform": (data.get("platform") or data.get("venue") or "").strip()[:60],
             "serial": str(data.get("serial") or "").strip()[:40],
+            "thumb": _safe_item_thumb(data.get("thumb") or data.get("image") or data.get("art") or data.get("thumb_url")),
             "base_ton": it_base_ton,
             "price_ton": it_price_ton,
             "price_usd": it_price_usd,
@@ -2315,7 +2355,10 @@ def api_order_status():
         "ok": True, "order_id": order_id, "status": out.get("status"),
         "payment_status": payment_status, "payment_provider": out.get("payment_provider", ""),
         "payment_id": out.get("payment_id", ""), "payment_url": out.get("payment_url", ""),
-        "amount_rub": out.get("price_rub"), "method": out.get("method"),
+        "amount_rub": out.get("price_rub"), "price_rub": out.get("price_rub"),
+        "price_ton": out.get("price_ton"), "method": out.get("method"),
+        "item_name": out.get("item_name", ""), "items": out.get("items") or [],
+        "image": out.get("image", ""), "created_ts": out.get("created_ts", 0),
         "paid": paid, "message": message,
     })
 

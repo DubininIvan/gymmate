@@ -150,6 +150,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:13px;margin:10px 0}
 .kv .k{color:var(--muted)}
 .kv .v{word-break:break-word}
+.order-pics{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 12px}
+.order-pic{width:120px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
+.order-pic img{width:104px;height:104px;object-fit:contain;display:block;margin:0 auto 5px;border-radius:8px;background:rgba(255,255,255,.04)}
+.order-pic .small{white-space:normal;line-height:1.25}
 
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#26304d;color:#fff;
   padding:11px 18px;border-radius:12px;font-size:13.5px;opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center}
@@ -1132,7 +1136,19 @@ function openOrderModal(o){
     ['Обновлён', mdt(o.updated_ts)],
   ];
   const html = rows.map(r => '<div class="k">' + esc(r[0]) + '</div><div class="v">' + (r[2] !== undefined ? r[2] : esc(r[1] == null ? '—' : r[1])) + '</div>').join('');
+  const items = Array.isArray(o.items) ? o.items : [];
+  const picItems = items.filter(it => it && (it.thumb || it.image)).map(it =>
+    '<div class="order-pic">' +
+      '<img src="' + esc(it.thumb || it.image) + '" alt="' + esc(it.item_name || '') + '" onerror="this.parentElement.style.display=\'none\'">' +
+      '<div class="small muted">' + esc(it.item_name || '') + '</div>' +
+    '</div>'
+  );
+  if (!picItems.length && o.image){
+    picItems.push('<div class="order-pic"><img src="' + esc(o.image) + '" alt="' + esc(o.item_name || '') + '" onerror="this.parentElement.style.display=\'none\'"></div>');
+  }
+  const gallery = picItems.length ? '<div class="order-pics">' + picItems.join('') + '</div>' : '';
   $('modalBox').innerHTML = '<button class="close" id="mClose">×</button><h2 style="padding-right:30px">Заявка ' + esc(o.public_id) + '</h2>' +
+    gallery +
     '<div class="kv">' + html + '</div>' +
     '<div style="margin-top:14px" id="modalActions">' + orderActions(o) + '</div>';
   $('modal').classList.add('show');

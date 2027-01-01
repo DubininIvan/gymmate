@@ -367,6 +367,7 @@ button:disabled{opacity:.55;cursor:default}
     <button class="nav-btn active" data-nav="catalog">Каталог</button>
     <button class="nav-btn" data-nav="search">Крафтовый поиск</button>
     <button class="nav-btn" data-nav="cart">🛒 Корзина <span class="nav-badge" id="cartBadge">0</span></button>
+    <a class="nav-btn" href="/payment-result" style="text-decoration:none;display:inline-flex;align-items:center">Мой заказ</a>
   </nav>
 </header>
 
@@ -1780,6 +1781,7 @@ function openCheckout(items, isCart){
         backdrop: x.backdrop || '',
         platform: x.platform || '',
         serial: x.serial || '',
+        thumb: x.thumb || x.image || x.art || '',
         base_ton: Number(x.base_ton || 0),
         price_ton: Number(x.price_ton || 0),
         price_usd: Number(x.price_usd || 0),

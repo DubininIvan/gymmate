@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Оплата заказа — Vanormous</title>
+<title>Мой заказ — Vanormous</title>
 <link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="apple-touch-icon" href="/static/logo.png">
 <style>
@@ -26,6 +26,19 @@ a{color:var(--accent2)}
 .state.wait{color:var(--warn)}
 .muted{color:var(--muted);font-size:13px}
 .order{font-family:Consolas,monospace;background:rgba(255,255,255,.06);padding:4px 8px;border-radius:8px}
+.order-summary{display:flex;gap:16px;align-items:center;text-align:left;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:14px;margin:16px 0 8px;flex-wrap:wrap}
+.order-summary-img{width:120px;height:120px;flex:0 0 120px;border-radius:12px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.order-summary-img img{max-width:100%;max-height:100%;object-fit:contain;display:block;padding:6px}
+.order-summary-info{flex:1;min-width:180px}
+.order-summary-name{font-weight:800;font-size:17px;line-height:1.3}
+.order-summary-meta{color:var(--muted);font-size:12.5px;margin-top:4px}
+.order-summary-amount{font-size:18px;font-weight:800;margin-top:8px}
+@media(max-width:480px){
+  .card{padding:22px 16px}
+  h1{font-size:22px}
+  .order-summary{gap:12px}
+  .order-summary-img{width:96px;height:96px;flex-basis:96px}
+}
 .spinner{width:28px;height:28px;border:3px solid rgba(255,255,255,.15);border-top-color:var(--accent2);border-radius:50%;
   margin:10px auto;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -39,9 +52,17 @@ a{color:var(--accent2)}
     <a class="brand" href="/"><img src="/static/logo.png" alt=""> Vanormous</a>
   </div>
   <div class="card">
-    <h1 id="title">Оплата заказа</h1>
+    <h1 id="title">Мой заказ</h1>
     <div id="spinner" class="spinner"></div>
-    <div id="state" class="state wait">Проверяем статус оплаты…</div>
+    <div id="state" class="state wait">Проверяем статус…</div>
+    <div id="orderSummary" class="order-summary" style="display:none">
+      <div id="orderImg" class="order-summary-img" style="display:none"></div>
+      <div class="order-summary-info">
+        <div id="orderName" class="order-summary-name"></div>
+        <div id="orderMeta" class="order-summary-meta"></div>
+        <div id="orderAmount" class="order-summary-amount"></div>
+      </div>
+    </div>
     <div id="orderLine" class="muted"></div>
     <p id="hint" style="margin-top:14px">Не закрывайте страницу — статус обновится автоматически.</p>
     <a class="btn" href="/">Вернуться в каталог</a>
@@ -54,25 +75,67 @@ a{color:var(--accent2)}
 <script>
 (function(){
   const params = new URLSearchParams(location.search);
-  const order = (params.get('order') || '').trim();
+  let order = (params.get('order') || '').trim();
   let token = (params.get('token') || '').trim();
   const returnStatus = (params.get('status') || '').trim();
-  if (!token){
-    try {
-      const saved = JSON.parse(localStorage.getItem('vanormous_last_order') || '{}');
-      if (saved && saved.order_id === order && saved.confirm_token) token = saved.confirm_token;
-    } catch(e){}
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('vanormous_last_order') || '{}') || {}; } catch(e){ saved = {}; }
+  if (!order && saved.order_id) order = String(saved.order_id || '').trim();
+  if (!token && saved.confirm_token && (!saved.order_id || String(saved.order_id) === order)) {
+    token = String(saved.confirm_token || '').trim();
+  }
+  if (order && token){
+    try { localStorage.setItem('vanormous_last_order', JSON.stringify({order_id: order, confirm_token: token, ts: Date.now()})); } catch(e){}
   }
   const $ = id => document.getElementById(id);
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function fmtRub(n){
+    const x = Number(n);
+    return isFinite(x) ? x.toLocaleString('ru-RU', {maximumFractionDigits: 0}) + ' ₽' : '';
+  }
+  function fmtDate(ts){
+    if (!ts) return '';
+    const d = new Date((Number(ts) + 3 * 3600) * 1000);
+    const p = n => String(n).padStart(2, '0');
+    return p(d.getUTCDate()) + '.' + p(d.getUTCMonth() + 1) + '.' + d.getUTCFullYear() + ' ' +
+      p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ' МСК';
+  }
   function setState(text, cls, showSpinner){
     $('state').textContent = text;
     $('state').className = 'state ' + (cls || 'wait');
     $('spinner').style.display = showSpinner ? 'block' : 'none';
   }
+  function renderSummary(d){
+    const items = Array.isArray(d.items) ? d.items : [];
+    const first = items[0] || {};
+    const img = d.image || first.thumb || '';
+    const imgBox = $('orderImg');
+    if (img){
+      imgBox.innerHTML = '<img src="' + esc(img) + '" alt="" onerror="this.style.display=\'none\'">';
+      imgBox.style.display = 'flex';
+    } else {
+      imgBox.style.display = 'none';
+    }
+    const name = String(d.item_name || first.item_name || 'Заказ');
+    $('orderName').textContent = name + (items.length > 1 ? ' · позиций: ' + items.length : '');
+    const meta = ['Заказ ' + order];
+    if (d.status) meta.push(String(d.status));
+    if (d.method) meta.push(String(d.method));
+    if (d.created_ts) meta.push('от ' + fmtDate(d.created_ts));
+    $('orderMeta').textContent = meta.join(' · ');
+    const price = d.price_rub != null ? d.price_rub : d.amount_rub;
+    $('orderAmount').textContent = price ? fmtRub(price) : '';
+    $('orderSummary').style.display = 'flex';
+    $('orderLine').style.display = 'none';
+  }
   if (order) $('orderLine').textContent = 'Заказ: ' + order;
   if (!order || !token){
-    setState('Не удалось открыть данные заказа', 'err', false);
-    $('hint').textContent = 'Вернитесь в каталог и попробуйте оформить заказ заново. Если оплата уже прошла — напишите в поддержку.';
+    $('title').textContent = 'Мой заказ';
+    $('orderLine').style.display = 'none';
+    setState('Заказов пока нет', 'wait', false);
+    $('hint').textContent = 'Оформите заказ в каталоге — здесь появится его статус и детали.';
     return;
   }
   let attempts = 0;
@@ -83,14 +146,32 @@ a{color:var(--accent2)}
       const r = await fetch('/api/order/status?order=' + encodeURIComponent(order) + '&token=' + encodeURIComponent(token), {cache: 'no-store'});
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok) throw new Error(d.error || 'Не удалось проверить статус оплаты');
-      if (d.paid){
+      renderSummary(d);
+      const st = String(d.status || '');
+      if (st === 'выполнена'){
         stopped = true;
-        setState('Оплата подтверждена', 'ok', false);
-        $('hint').textContent = 'Спасибо! Мы уже получили подтверждение платежа и передадим подарок в Telegram в ближайшее время.';
+        $('title').textContent = 'Заказ выполнен';
+        setState('Заказ выполнен', 'ok', false);
+        $('hint').textContent = 'Подарок передан в Telegram. Спасибо за заказ!';
+        return;
+      }
+      if (st === 'отклонена'){
+        stopped = true;
+        $('title').textContent = 'Заказ отклонён';
+        setState('Заказ отклонён', 'err', false);
+        $('hint').textContent = 'Заказ отклонён. Если это ошибка — напишите в поддержку с номером заказа.';
+        return;
+      }
+      if (d.paid){
+        $('title').textContent = 'Заказ оформлен';
+        setState('Заказ оформлен и выполняется', 'ok', false);
+        $('hint').textContent = 'Оплата получена. Мы уже передаём подарок в Telegram — это занимает некоторое время. Статус обновится здесь автоматически.';
+        setTimeout(check, 10000);
         return;
       }
       if (String(d.payment_status || '').toUpperCase() === 'CANCELED'){
         stopped = true;
+        $('title').textContent = 'Заказ не оплачен';
         setState('Оплата отменена', 'err', false);
         $('hint').textContent = 'Платёж был отменён или не завершён. Вернитесь в каталог и попробуйте оформить заказ снова.';
         return;
