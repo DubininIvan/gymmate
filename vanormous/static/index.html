@@ -365,7 +365,9 @@ button:disabled{opacity:.55;cursor:default}
   .coll-img{width:72px;height:72px;flex-basis:72px}
   .attrs{grid-template-columns:1fr}
 }
+.img-broken{display:none!important}
 </style>
+<link rel="preconnect" href="https://nft.fragment.com" crossorigin>
 </head>
 <body>
 <canvas id="snowCanvas" aria-hidden="true"></canvas>
@@ -723,12 +725,14 @@ function imgTag(url, alt, w, eager){
   if (!url) return '';
   const size = w || 300;
   return '<img src="' + esc(url) + '" alt="' + esc(alt || '') + '" width="' + size + '" height="' + size + '" ' +
-    (eager ? 'loading="eager" fetchpriority="high" ' : 'loading="lazy" ') +
-    'decoding="async" onerror="this.remove()">';
+    (eager ? 'loading="eager" fetchpriority="high" ' : 'loading="lazy" fetchpriority="low" ') +
+    'decoding="async" onerror="this.onerror=null;this.classList.add(\'img-broken\')">';
 }
 function lazyImgTag(url, alt, w){
   if (!url) return '';
-  return '<img data-src="' + esc(url) + '" alt="' + esc(alt || '') + '" decoding="async" onerror="this.remove()">';
+  const size = w || 96;
+  return '<img data-src="' + esc(url) + '" alt="' + esc(alt || '') + '" width="' + size + '" height="' + size + '" ' +
+    'loading="lazy" decoding="async" onerror="this.onerror=null;this.classList.add(\'img-broken\')">';
 }
 
 const LOTTIE_REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -790,6 +794,7 @@ function unmountLottie(el){
   if (!el) return;
   lottieActive.delete(el);
   el.dataset.lottieState = '';
+  el.dataset.lottieToken = '';
   if (el._lottieAnim){
     try { el._lottieAnim.destroy(); } catch(e){}
     el._lottieAnim = null;
@@ -821,9 +826,15 @@ async function mountLottie(el, force){
   }
   lottieActive.add(el);
   el.dataset.lottieState = 'loading';
+  const token = String(Date.now()) + ':' + Math.random().toString(36).slice(2);
+  el.dataset.lottieToken = token;
   const dataPromise = loadLottieData(url);
   const lib = await ensureLottie();
   const data = await dataPromise;
+  if (el.dataset.lottieToken !== token){
+    lottieActive.delete(el);
+    return;
+  }
   if (!lib || !data || !el.isConnected || el.dataset.lottieState !== 'loading'){
     if (el.isConnected && el.dataset.lottieState === 'loading') unmountLottie(el);
     else { lottieActive.delete(el); el.dataset.lottieState = ''; }
@@ -879,15 +890,14 @@ function initGiftAnimations(root){
     if (el.dataset.lottieManual === '1' || !el.dataset.lottie) return;
     if (!el.dataset.lottieHoverBound){
       el.dataset.lottieHoverBound = '1';
+      if (IS_TOUCH) return;
       const host = el.parentElement || el;
       host.addEventListener('pointerenter', () => previewLottie(el));
       host.addEventListener('focusin', () => previewLottie(el));
       host.addEventListener('pointerdown', () => previewLottie(el));
-      if (!IS_TOUCH){
-        host.addEventListener('pointerleave', () => {
-          if (el.dataset.lottieManual !== '1') unmountLottie(el);
-        });
-      }
+      host.addEventListener('pointerleave', () => {
+        if (el.dataset.lottieManual !== '1') unmountLottie(el);
+      });
     }
   });
 }
@@ -1023,20 +1033,45 @@ function patchCatalogView(){
   });
 }
 
+const CATALOG_CACHE_KEY = 'vanormous_catalog_cache_v1';
+let lastCatalogCacheSave = 0;
+function applyCatalogData(data, silent){
+  catalog = data.items || [];
+  fillSearchGifts();
+  const rt = data.rates || {};
+  $('rates').innerHTML = 'TON <b>$' + fmtNum(rt.ton_usd, 3) + '</b> · USD <b>' + fmtNum(rt.usd_rub, 2) + ' ₽</b>';
+  if (data.fees_cfg){
+    $('feesLine').textContent = 'Комиссии учтены в цене';
+  }
+  if (data.updated_text){
+    $('upd').className = 'upd';
+    $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + esc(data.updated_text);
+  }
+  if (silent) patchCatalogView(); else renderCatalog();
+}
 async function loadCatalog(silent){
+  if (!silent && !catalog.length){
+    try {
+      const saved = JSON.parse(localStorage.getItem(CATALOG_CACHE_KEY) || 'null');
+      if (saved && Array.isArray(saved.items) && saved.items.length && Date.now() - Number(saved.ts || 0) < 30 * 60 * 1000){
+        applyCatalogData(saved, false);
+      }
+    } catch(e){}
+  }
   try {
     const r = await fetch('/api/catalog', {cache:'no-store'});
     const data = await r.json();
     if (!data.ok) throw new Error(data.error || 'Ошибка');
-    catalog = data.items || [];
-    fillSearchGifts();
-    $('rates').innerHTML = 'TON <b>$' + fmtNum(data.rates.ton_usd, 3) + '</b> · USD <b>' + fmtNum(data.rates.usd_rub, 2) + ' ₽</b>';
-    if (data.fees_cfg){
-      $('feesLine').textContent = 'Комиссии учтены в цене';
+    applyCatalogData(data, silent);
+    if (!silent || Date.now() - lastCatalogCacheSave > 30000){
+      lastCatalogCacheSave = Date.now();
+      try {
+        localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify({
+          ts: Date.now(), items: catalog, rates: data.rates,
+          fees_cfg: data.fees_cfg, updated_text: data.updated_text
+        }));
+      } catch(e){}
     }
-    $('upd').className = 'upd';
-    $('upd').innerHTML = '<span class="dot"></span>цена обновлена ' + (data.updated_text || '—');
-    if (silent) patchCatalogView(); else renderCatalog();
   } catch (e){
     if (!silent){
       $('upd').className = 'upd err';
@@ -1804,7 +1839,7 @@ function openLot(it){
   const lottieUrl = lotAnimUrl(it);
   const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '" data-lottie-manual="1"></div>' : '';
   const mainUrl = it.art || it.image || it.thumb || '';
-  const mainHtml = mainUrl ? '<img class="lot-hero-main" src="' + esc(mainUrl) + '" alt="' + esc(it.title || '') + '" decoding="async" onerror="this.remove()">' : '';
+  const mainHtml = mainUrl ? '<img class="lot-hero-main" src="' + esc(mainUrl) + '" alt="' + esc(it.title || '') + '" decoding="async" onerror="this.onerror=null;this.classList.add(\'img-broken\')">' : '';
   const tgUrl = tgGiftUrl(it);
   box.innerHTML =
     '<button class="close" id="closeLot">×</button>' +
@@ -2073,8 +2108,10 @@ setupLotGrid($('searchGrid'), () => searchState.items);
 /* ============ ТЕМА И СЕЗОННЫЕ СНЕЖИНКИ ============ */
 (function(){
   const themeBtn = $('themeBtn'), snowBtn = $('snowBtn'), canvas = $('snowCanvas');
+  let snowLight = false;
   function applyTheme(t){
     const light = t === 'light';
+    snowLight = light;
     document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', light ? '#f4f5fb' : '#0b0d1a');
@@ -2090,30 +2127,35 @@ setupLotGrid($('searchGrid'), () => searchState.items);
 
   let snowOn = false;
   try { snowOn = localStorage.getItem('vanormous_snow') === '1'; } catch(e){}
-  let flakes = [], raf = 0, ctx = null;
+  let flakes = [], raf = 0, ctx = null, lastSnowFrame = 0;
   function resizeSnow(){
     if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = Math.floor(window.innerWidth * dpr);
     canvas.height = Math.floor(window.innerHeight * dpr);
     ctx = canvas.getContext('2d');
     if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   function makeFlakes(){
-    const n = Math.min(55, Math.max(24, Math.floor(window.innerWidth / 32)));
+    const base = window.innerWidth < 640 ? 26 : 42;
+    const n = Math.min(base, Math.max(18, Math.floor(window.innerWidth / 40)));
     flakes = Array.from({length: n}, () => ({
       x: Math.random() * window.innerWidth, y: Math.random() * window.innerHeight,
-      r: 1.2 + Math.random() * 2.3, s: 0.35 + Math.random() * 0.85,
-      drift: (Math.random() - 0.5) * 0.45, a: 0.35 + Math.random() * 0.5,
+      r: 1.2 + Math.random() * 2.1, s: 0.35 + Math.random() * 0.75,
+      drift: (Math.random() - 0.5) * 0.4, a: 0.35 + Math.random() * 0.45,
       phase: Math.random() * Math.PI * 2
     }));
   }
-  function drawSnow(){
+  function drawSnow(now){
     if (!ctx || !snowOn) return;
+    if (now && now - lastSnowFrame < 33){
+      raf = requestAnimationFrame(drawSnow);
+      return;
+    }
+    lastSnowFrame = now || 0;
     const w = window.innerWidth, h = window.innerHeight;
     ctx.clearRect(0, 0, w, h);
-    const light = document.documentElement.getAttribute('data-theme') === 'light';
-    ctx.fillStyle = light ? '#8e9bd0' : '#ffffff';
+    ctx.fillStyle = snowLight ? '#8e9bd0' : '#ffffff';
     for (const f of flakes){
       f.y += f.s; f.phase += 0.012; f.x += f.drift + Math.sin(f.phase) * 0.35;
       if (f.y > h + 5){ f.y = -5; f.x = Math.random() * w; }
@@ -2141,7 +2183,12 @@ setupLotGrid($('searchGrid'), () => searchState.items);
     }
   }
   if (snowBtn) snowBtn.onclick = () => setSnow(!snowOn);
-  window.addEventListener('resize', () => { if (snowOn){ resizeSnow(); makeFlakes(); } });
+  let snowResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!snowOn) return;
+    clearTimeout(snowResizeTimer);
+    snowResizeTimer = setTimeout(() => { resizeSnow(); makeFlakes(); }, 150);
+  });
   setSnow(snowOn);
 })();
 initTelegramWebApp();

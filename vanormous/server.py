@@ -590,6 +590,24 @@ def _security_headers(resp):
         resp.headers["Expires"] = "0"
     if sensitive:
         resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    # Сжимаем текстовые ответы и JSON: HTML сайта и JS Lottie весят заметно меньше.
+    compressible = {
+        "text/html", "text/css", "text/plain", "text/javascript",
+        "application/javascript", "application/json", "application/xml",
+        "image/svg+xml",
+    }
+    if (request.method in ("GET", "HEAD") and resp.status_code == 200
+            and "gzip" in (request.headers.get("Accept-Encoding") or "").lower()
+            and not resp.headers.get("Content-Encoding")
+            and resp.mimetype in compressible):
+        resp.direct_passthrough = False
+        raw = resp.get_data()
+        if len(raw) > 800:
+            resp.set_data(gzip.compress(raw, compresslevel=6))
+            resp.headers["Content-Encoding"] = "gzip"
+            resp.headers["Content-Length"] = str(len(resp.get_data()))
+            vary = resp.headers.get("Vary")
+            resp.headers["Vary"] = (vary + ", Accept-Encoding") if vary else "Accept-Encoding"
     return resp
 
 
@@ -597,7 +615,15 @@ def _security_headers(resp):
 def static_files(path):
     if path.replace("\\", "/").lower() == "admin.html":
         return jsonify({"ok": False, "error": "not found"}), 404
-    return send_from_directory(STATIC_DIR, path)
+    low = path.replace("\\", "/").lower()
+    if low.startswith("thumbs/") or low.endswith((".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico")):
+        max_age = 7 * 24 * 3600
+    elif low.endswith((".js", ".css", ".json")):
+        max_age = 24 * 3600
+    else:
+        max_age = 3600
+    resp = send_from_directory(STATIC_DIR, path, max_age=max_age, conditional=True)
+    return resp
 
 
 @app.get("/api/catalog")
