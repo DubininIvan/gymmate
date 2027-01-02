@@ -180,8 +180,6 @@ PLATEGA_API_URL = (os.environ.get("PLATEGA_API_URL") or "https://api.payplatform
 PUBLIC_BASE_URL = (os.environ.get("PUBLIC_BASE_URL") or "https://vanormous.onrender.com").strip().rstrip("/")
 PLATEGA_METHODS = {
     2: "СБП (QR-код)",
-    11: "Банковская карта",
-    14: "SberPay",
     13: "Криптовалюта (TON/USDT)",
 }
 DEFAULT_TELEGRAM_ADMIN_CHAT_IDS = ("8465608113", "8704905776")
@@ -1574,14 +1572,10 @@ def _platega_method_code(data):
     if code in PLATEGA_METHODS:
         return code
     raw = str(data.get("method") or "").strip().lower()
-    if "карт" in raw:
-        return 11
-    if "сбер" in raw or "sber" in raw:
-        return 14
     if "тон" in raw or "крипт" in raw or "ton" in raw or "crypto" in raw:
-        return 13
+        return 13 if 13 in PLATEGA_METHODS else 0
     if "сбп" in raw or "sbp" in raw:
-        return 2
+        return 2 if 2 in PLATEGA_METHODS else 0
     return 0
 
 

@@ -82,6 +82,13 @@ h2{font-size:19px;margin:0 0 4px}
 .odate{color:var(--muted);font-size:12px}
 .o-title{font-size:16px;font-weight:700;line-height:1.3}
 .o-sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+.o-title-row{display:flex;gap:10px;align-items:flex-start;margin-top:4px}
+.o-thumb{width:68px;height:68px;flex:0 0 68px;border-radius:12px;overflow:hidden;background:var(--card2);border:1px solid var(--line);padding:0;display:flex;align-items:center;justify-content:center}
+.o-thumb img{width:100%;height:100%;object-fit:contain;display:block;padding:4px}
+.img-viewer{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.94);display:none;align-items:center;justify-content:center;padding:20px}
+.img-viewer.show{display:flex}
+.img-viewer img{max-width:96vw;max-height:90vh;object-fit:contain;border-radius:12px;background:rgba(255,255,255,.04)}
+.img-viewer-close{position:fixed;top:14px;right:18px;font-size:34px;line-height:1;color:#fff;background:rgba(255,255,255,.12);border-radius:50%;width:44px;height:44px;padding:0;z-index:201}
 .o-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0}
 .o-cell{background:var(--card2);border-radius:10px;padding:8px 10px}
 .o-cell .k{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px}
@@ -166,6 +173,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   <main><div class="wrap" id="content"></div></main>
 </div>
 
+<div class="img-viewer" id="imgViewer">
+  <button type="button" class="img-viewer-close" id="imgViewerClose" aria-label="Закрыть">×</button>
+  <img id="imgViewerImg" src="" alt="">
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -378,8 +389,16 @@ function loadTab(){
   else { loadOrders(); }
 }
 
+function orderImage(o){
+  if (o.image) return o.image;
+  if (Array.isArray(o.items)){
+    const it = o.items.find(x => x && (x.thumb || x.image));
+    if (it) return it.thumb || it.image;
+  }
+  return '';
+}
 function orderSig(o){
-  return JSON.stringify([o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name, o.backdrop, o.platform]);
+  return JSON.stringify([o.public_id, o.status, o.updated_at, o.created_ts, o.taken_ts, o.completed_ts, o.contact, o.method, o.requisites_text, o.comment, o.rejected_reason, o.price_rub, o.worker_fee_rub, o.model, o.serial, o.item_name, o.backdrop, o.platform, orderImage(o)]);
 }
 function orderCard(o){
   let actions = '';
@@ -395,11 +414,17 @@ function orderCard(o){
       '<button class="btn btn-red" data-wact="reject" data-oid="' + esc(o.public_id) + '">Отклонить</button>';
   }
   const fee = Number(o.worker_fee_rub || 0);
+  const img = orderImage(o);
+  const titleRow =
+    '<div class="o-title-row">' +
+      (img ? '<button type="button" class="o-thumb" data-zoom="' + esc(img) + '" title="Открыть картинку"><img src="' + esc(img) + '" alt="" onerror="this.parentNode.remove()"></button>' : '') +
+      '<div><div class="o-title">' + esc(o.item_name) + '</div>' +
+      '<div class="o-sub">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '') + (o.backdrop ? ' · фон: ' + o.backdrop : '') + (o.platform ? ' · площадка: ' + o.platform : '')) + '</div></div>' +
+    '</div>';
   return '<div class="order" data-oid="' + esc(o.public_id) + '" data-sig="' + esc(orderSig(o)) + '">' +
     '<div class="order-top"><span class="oid">' + esc(o.public_id) + '</span>' + statusBadge(o.status) +
       '<span class="odate">' + mdt(o.created_ts) + '</span></div>' +
-    '<div class="o-title">' + esc(o.item_name) + '</div>' +
-    '<div class="o-sub">' + esc((o.model || '') + (o.serial ? ' · №' + o.serial : '') + (o.backdrop ? ' · фон: ' + o.backdrop : '') + (o.platform ? ' · площадка: ' + o.platform : '')) + '</div>' +
+    titleRow +
     timerHtml(o) +
     warn +
     '<div class="o-grid">' +
@@ -606,6 +631,14 @@ $('logoutBtn').onclick = () => {
   showLogin();
 };
 $('refreshBtn').onclick = () => { refreshHeader(); loadTab(); };
+document.addEventListener('click', (e) => {
+  const z = e.target.closest('[data-zoom]');
+  if (!z) return;
+  $('imgViewerImg').src = z.dataset.zoom;
+  $('imgViewer').classList.add('show');
+});
+$('imgViewerClose').onclick = () => $('imgViewer').classList.remove('show');
+$('imgViewer').onclick = (e) => { if (e.target === $('imgViewer')) $('imgViewer').classList.remove('show'); };
 
 (function init(){
   if (!WT){ showLogin(); return; }

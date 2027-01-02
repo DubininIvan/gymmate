@@ -14,6 +14,19 @@
   --text:#eef1ff; --muted:#8f96b8; --accent:#8b5cf6; --accent2:#a78bfa;
   --accent3:#c084fc; --long:#4ade80; --short:#f87171; --warn:#fbbf24;
 }
+html[data-theme="light"]{
+  --bg:#f4f5fb; --bg2:#e9ecf7; --card:#ffffff; --card2:#eef0fa; --line:#d5d9ec;
+  --text:#171a2f; --muted:#62698c; --accent:#7c4dff; --accent2:#6b46d9;
+  --accent3:#9b6bff; --long:#16a34a; --short:#dc2626; --warn:#d97706;
+}
+html[data-theme="light"] body{background:var(--bg);color:var(--text)}
+html[data-theme="light"] header{background:var(--bg)}
+html[data-theme="light"] .hero{background:linear-gradient(135deg,rgba(124,77,255,.12),rgba(56,189,248,.05));border-color:rgba(124,77,255,.28)}
+html[data-theme="light"] .card .thumb{color:#fff}
+#snowCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:95;display:none}
+#snowCanvas.on{display:block}
+.hdr-mini{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-size:11.5px;padding:7px 10px;border-radius:10px;font-weight:600}
+.hdr-mini:hover{color:var(--text)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
@@ -233,8 +246,11 @@ button:disabled{opacity:.55;cursor:default}
 .lot-actions{display:flex;gap:6px;margin:8px 10px 10px}
 .lot-actions .buy{flex:1;margin:0}
 .lot-actions .cart-add{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--text);font-size:12px;padding:10px 6px;border-radius:11px}
-.search-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:12px}
+.lot-actions .lot-tg{flex:1 1 100%;text-align:center;padding:8px 6px;border-radius:10px;background:var(--card2);border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:12px;font-weight:600}
+.search-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:12px;color:var(--text)}
 .search-panel #sfQ{width:100%;margin-bottom:10px}
+.search-panel input,.search-panel select,.search-panel .picker-trigger{color:var(--text)}
+.search-panel input::placeholder{color:var(--muted);opacity:1}
 .search-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .search-grid input,.search-grid select{width:100%}
 .search-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
@@ -352,6 +368,7 @@ button:disabled{opacity:.55;cursor:default}
 </style>
 </head>
 <body>
+<canvas id="snowCanvas" aria-hidden="true"></canvas>
 <header>
   <div class="hrow">
     <div class="logo" id="logo">
@@ -360,6 +377,8 @@ button:disabled{opacity:.55;cursor:default}
     </div>
     <div class="hdr-right">
       <div class="rates" id="rates">—</div>
+      <button type="button" class="hdr-mini" id="themeBtn">Светлая тема</button>
+      <button type="button" class="hdr-mini" id="snowBtn">Снег: выкл</button>
       <a class="h-sup" href="https://t.me/VanormousHuds" target="_blank" rel="noopener">Поддержка @VanormousHuds</a>
     </div>
   </div>
@@ -383,11 +402,11 @@ button:disabled{opacity:.55;cursor:default}
     </div>
 
     <div class="about">
-      <b>О магазине.</b> Vanormous — витрина коллекционных (NFT) подарков и других подарков Telegram.
-      Цены указаны в рублях и TON; итоговая цена уже включает все комиссии — дополнительных доплат нет.
-      <b>Как купить:</b> выберите коллекцию и подарок → «Купить» → укажите контакт (@username или телефон) и способ оплаты
-      (СБП, банковская карта, SberPay или криптовалюта; для заказов свыше 30 000 ₽ — криптовалюта) → нажмите «Оплатить».
-      Оплата проходит онлайн на защищённой странице Platega; после успешного платежа заказ подтверждается автоматически. Передача подарка занимает некоторое время — пожалуйста, ожидайте. При вопросах пишите в поддержку:
+      <b>Vanormous</b> — витрина коллекционных подарков Telegram. Цены указаны в рублях и TON и уже включают все комиссии — дополнительных доплат нет.
+      Выберите подарок, добавьте его в корзину или нажмите «Купить», укажите контакт для связи и способ оплаты: СБП или криптовалюта
+      (для заказов свыше 30 000 ₽ доступна только криптовалюта). Оплата проходит на защищённой странице Platega; после оплаты заказ подтверждается автоматически,
+      а его статус можно посмотреть во вкладке «Мой заказ». Передача подарка занимает некоторое время — пожалуйста, ожидайте.
+      Изображения подарков могут отличаться по узору от фактического подарка. Поддержка:
       <a href="https://t.me/vanormous_ceo" target="_blank" rel="noopener">Telegram @vanormous_ceo</a>,
       <a href="https://t.me/VanormousHuds" target="_blank" rel="noopener">@VanormousHuds</a>,
       <a href="mailto:dfdufighidfg@yandex.ru">dfdufighidfg@yandex.ru</a>.
@@ -438,23 +457,22 @@ button:disabled{opacity:.55;cursor:default}
     <div class="hero">
       <div>
         <h1>Крафтовый поиск подарков</h1>
-        <p>Поиск по подарку, модели, фону, узору и номеру лота</p>
+        <p>Поиск по подарку, модели и фону</p>
       </div>
       <div class="upd" id="searchUpd"><span class="dot"></span>поиск</div>
     </div>
     <div class="search-panel">
-      <input id="sfQ" type="search" placeholder="Подарок, модель или ссылка t.me/nft" autocomplete="off">
+      <input id="sfQ" type="search" placeholder="Подарок или модель" autocomplete="off">
       <input type="hidden" id="sfGift" value="">
       <input type="hidden" id="sfModel" value="">
       <input type="hidden" id="sfBackdrop" value="">
       <input type="hidden" id="sfSymbol" value="">
+      <input type="hidden" id="sfSerial" value="">
       <input type="hidden" id="sfSort" value="price">
       <div class="search-grid">
         <button type="button" class="picker-trigger" data-picker="gift"><span class="pk-label">Подарок</span><span class="pk-value" id="pkGiftVal">Все подарки</span></button>
         <button type="button" class="picker-trigger" data-picker="model"><span class="pk-label">Модель</span><span class="pk-value" id="pkModelVal">Любая модель</span></button>
         <button type="button" class="picker-trigger" data-picker="backdrop"><span class="pk-label">Фон</span><span class="pk-value" id="pkBackdropVal">Любой фон</span></button>
-        <button type="button" class="picker-trigger" data-picker="symbol"><span class="pk-label">Узор</span><span class="pk-value" id="pkSymbolVal">Любой узор</span></button>
-        <input id="sfSerial" placeholder="Номер" inputmode="numeric" autocomplete="off">
       </div>
       <div class="sort-pills" id="sortPills">
         <button type="button" class="sort-pill active" data-sort="price">Дешевле</button>
@@ -703,9 +721,7 @@ function lazyImgTag(url, alt, w){
 }
 
 const LOTTIE_REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-const LOTTIE_LOW_POWER = !!((navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
-  (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
-  (navigator.connection && navigator.connection.saveData));
+const LOTTIE_LOW_POWER = !!(navigator.connection && navigator.connection.saveData);
 const LOTTIE_MAX_ACTIVE = 1;
 const lottieDataCache = new Map();
 const lottieActive = new Set();
@@ -1116,11 +1132,18 @@ function tgVars(colors){
   return '--c1:' + center + ';--c2:' + edge + ';--pat:' + pattern;
 }
 
+function tgGiftUrl(it){
+  const slug = String((it && it.slug) || '').trim();
+  const serial = String((it && it.serial) || '').replace(/[^0-9]/g, '');
+  if (!slug || !serial) return '';
+  return 'https://t.me/nft/' + encodeURIComponent(slug) + '-' + serial;
+}
 function lotCard(it, idx){
   const p = it.price || {};
   const md = it.model || {}, bd = it.backdrop || {};
   const lottieUrl = lotAnimUrl(it);
   const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '"></div>' : '';
+  const tgUrl = tgGiftUrl(it);
   return '<div class="lot" data-id="' + esc(it.id) + '">' +
     '<div class="lot-img" style="' + esc(tgVars(it.colors)) + '">' +
       '<span class="lot-ph">' + esc(initials(it.gift_name || '')) + '</span>' +
@@ -1136,6 +1159,7 @@ function lotCard(it, idx){
     '<div class="lot-actions">' +
       '<button class="buy" data-buy="' + esc(it.id) + '">Купить</button>' +
       '<button class="cart-add" data-cart="' + esc(it.id) + '">В корзину</button>' +
+      (tgUrl ? '<a class="lot-tg" href="' + esc(tgUrl) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">Открыть в Telegram</a>' : '') +
     '</div>' +
   '</div>';
 }
@@ -1332,7 +1356,7 @@ function renderCart(){
   const box = $('cartBox');
   if (!box) return;
   if (!cart.length){
-    box.innerHTML = '<div class="empty">Корзина пуста. Откройте подарок и нажмите «В корзину».</div>';
+    box.innerHTML = '<div class="empty">Выбирайте понравившиеся подарки — они появятся здесь.</div>';
     return;
   }
   const itemsHtml = cart.map(x =>
@@ -1352,7 +1376,7 @@ function renderCart(){
     '<div class="cart-total"><div><div class="muted small">Подарков: ' + cart.length + '</div><b>' + fmtNum(tot.rub) + ' ₽</b> <span class="muted small">≈ ' + fmtNum(tot.ton, 2) + ' TON</span></div>' +
     '<button class="btn-small btn-ghost" id="cartClear">Очистить корзину</button></div>' +
     '<div class="cart-actions"><button class="btn-primary" id="cartCheckout">Оформить заказ одним платежом</button>' + tgBtn + '</div>' +
-    '<div class="hint">Один заказ на все подарки. После нажатия «Оплатить» откроется защищённая страница оплаты Platega. Передача подарка занимает некоторое время — пожалуйста, ожидайте.</div>';
+    '<div class="hint">Оформите все выбранные подарки одним заказом. После нажатия «Оплатить» откроется защищённая страница оплаты Platega. Статус заказа будет доступен во вкладке «Мой заказ».</div>';
   box.querySelectorAll('[data-cart-remove]').forEach(b => b.onclick = () => removeFromCart(b.dataset.cartRemove));
   $('cartClear').onclick = () => { if (cart.length && confirm('Очистить корзину?')){ cart = []; saveCart(); renderCart(); } };
   $('cartCheckout').onclick = () => openCheckout(cart.slice(), true);
@@ -1426,8 +1450,7 @@ function updatePickerTriggers(){
   const cfg = [
     ['gift', 'sfGift', 'pkGiftVal', 'Все подарки'],
     ['model', 'sfModel', 'pkModelVal', 'Любая модель'],
-    ['backdrop', 'sfBackdrop', 'pkBackdropVal', 'Любой фон'],
-    ['symbol', 'sfSymbol', 'pkSymbolVal', 'Любой узор']
+    ['backdrop', 'sfBackdrop', 'pkBackdropVal', 'Любой фон']
   ];
   cfg.forEach(([kind, inputId, valId, placeholder]) => {
     const inp = $(inputId), valEl = $(valId);
@@ -1463,7 +1486,7 @@ function openSearch(){
     runSearch(true);
   } else if (!searchState.items.length){
     $('searchEmpty').style.display = 'block';
-    $('searchEmpty').textContent = 'Выберите подарок или укажите номер лота';
+    $('searchEmpty').textContent = 'Выберите подарок или измените фильтры';
     $('searchStats').textContent = '';
   }
 }
@@ -1475,7 +1498,7 @@ function renderSearchResults(){
   if (!items.length){
     grid.innerHTML = '';
     empty.style.display = 'block';
-    empty.textContent = 'Ничего не найдено. Измените фильтры или номер.';
+    empty.textContent = 'Ничего не найдено. Измените фильтры.';
     $('searchMore').style.display = 'none';
     return;
   }
@@ -1518,14 +1541,14 @@ async function runSearch(reset){
     const emptyQuery = !q && !gift && !model && !backdrop && !symbol && !serial;
     const giftName = d.gift ? ((catalog.find(c => c.slug === d.gift) || {}).name || d.gift) : '';
     $('searchStats').textContent = emptyQuery
-      ? (d.message || 'Выберите подарок или укажите номер лота')
+      ? (d.message || 'Выберите подарок или измените фильтры')
       : ('Найдено: ' + searchState.items.length + ' лот' + (searchState.items.length === 1 ? '' : 'ов') + (giftName ? ' · подарок: ' + giftName : ''));
     $('searchUpd').className = 'upd';
     $('searchUpd').innerHTML = '<span class="dot"></span>обновлено ' + (d.updated_text || '—');
     renderSearchResults();
     if (emptyQuery && !searchState.items.length){
       $('searchEmpty').style.display = 'block';
-      $('searchEmpty').textContent = d.message || 'Выберите подарок или укажите номер лота';
+      $('searchEmpty').textContent = d.message || 'Выберите подарок или измените фильтры';
     }
   } catch(e){
     $('searchUpd').className = 'upd err';
@@ -1543,7 +1566,7 @@ function resetSearch(){
   $('searchStats').textContent = '';
   $('searchMore').style.display = 'none';
   $('searchEmpty').style.display = 'block';
-  $('searchEmpty').textContent = 'Выберите подарок или укажите номер лота';
+  $('searchEmpty').textContent = 'Выберите подарок или измените фильтры';
   updatePickerTriggers();
   updateSortPills();
 }
@@ -1771,6 +1794,7 @@ function openLot(it){
   const lottieHtml = lottieUrl ? '<div class="gift-lottie" data-lottie="' + esc(lottieUrl) + '" data-lottie-manual="1"></div>' : '';
   const mainUrl = it.art || it.image || it.thumb || '';
   const mainHtml = mainUrl ? '<img class="lot-hero-main" src="' + esc(mainUrl) + '" alt="' + esc(it.title || '') + '" decoding="async" onerror="this.remove()">' : '';
+  const tgUrl = tgGiftUrl(it);
   box.innerHTML =
     '<button class="close" id="closeLot">×</button>' +
     '<div class="lot-hero" style="' + esc(tgVars(it.colors)) + '">' +
@@ -1789,8 +1813,12 @@ function openLot(it){
       '<div class="total"><span>Итого</span><div style="text-align:right"><b>' + fmtNum(p.total_rub) + ' ₽</b>' +
         '<div class="total-sub">≈ ' + fmtNum(p.total_ton, 2) + ' TON</div></div></div>' +
     '</div>' +
-    '<div style="display:flex;gap:8px"><button class="btn-primary" id="lotBuy">Купить</button>' +
-      '<button class="btn-ghost" id="lotCart" style="flex:1">В корзину</button></div>';
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-primary" id="lotBuy">Купить</button>' +
+      '<button class="btn-ghost" id="lotCart" style="flex:1">В корзину</button>' +
+      (tgUrl ? '<a class="btn-ghost" href="' + esc(tgUrl) + '" target="_blank" rel="noopener" style="flex:1 1 100%;text-align:center;text-decoration:none;padding:12px;border-radius:12px">Открыть в Telegram</a>' : '') +
+      '</div>' +
+    '<div class="hint" style="margin-top:8px">Узор подарка на изображении может отличаться от фактического подарка.</div>' +
+    (tgUrl ? '<div class="hint" style="margin-top:4px">В Telegram узор и ID подарка также могут отличаться.</div>' : '');
   modal.classList.add('show');
   document.body.style.overflow = 'hidden';
   const hero = box.querySelector('.lot-hero');
@@ -1868,10 +1896,8 @@ function openCheckout(items, isCart){
   const overLimit = totalRub > 30000;
   const methods = overLimit
     ? [{code: 13, label: 'Криптовалюта (TON/USDT)'}]
-    : [
+      : [
         {code: 2, label: 'СБП (QR-код)'},
-        {code: 11, label: 'Банковская карта'},
-        {code: 14, label: 'SberPay'},
         {code: 13, label: 'Криптовалюта (TON/USDT)'}
       ];
   const methodOptions = methods.map(m => '<option value="' + m.code + '">' + esc(m.label) + '</option>').join('');
@@ -1892,7 +1918,7 @@ function openCheckout(items, isCart){
       '<input id="oEmail" type="email" placeholder="name@example.com" autocomplete="email"></div>' +
     '<div class="field"><label>Способ оплаты</label><select id="oMethod">' + methodOptions + '</select></div>' +
     '<div class="field"><label>Комментарий (необязательно)</label><textarea id="oComment" placeholder="Пожелания…"></textarea></div>' +
-    '<div class="hint" id="payRule">' + esc(overLimit ? 'Для заказов свыше 30 000 ₽ доступна оплата криптовалютой (TON/USDT).' : 'Оплата проходит онлайн через Platega: СБП, банковская карта, SberPay или криптовалюта.') + '</div>' +
+    '<div class="hint" id="payRule">' + esc(overLimit ? 'Для заказов свыше 30 000 ₽ доступна оплата криптовалютой (TON/USDT).' : 'Оплата проходит онлайн через Platega: СБП или криптовалюта.') + '</div>' +
     '<button class="btn-primary" id="oSubmit">Оплатить</button>' +
     '<div class="hint">После нажатия «Оплатить» откроется защищённая страница оплаты Platega.</div>';
 
@@ -2031,6 +2057,81 @@ setInterval(() => {
 
 setupLotGrid($('lotsGrid'), () => lotsState.items);
 setupLotGrid($('searchGrid'), () => searchState.items);
+
+/* ============ ТЕМА И СЕЗОННЫЕ СНЕЖИНКИ ============ */
+(function(){
+  const themeBtn = $('themeBtn'), snowBtn = $('snowBtn'), canvas = $('snowCanvas');
+  function applyTheme(t){
+    const light = t === 'light';
+    document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', light ? '#f4f5fb' : '#0b0d1a');
+    if (themeBtn) themeBtn.textContent = light ? 'Тёмная тема' : 'Светлая тема';
+    try { localStorage.setItem('vanormous_theme', light ? 'light' : 'dark'); } catch(e){}
+  }
+  let savedTheme = 'dark';
+  try { savedTheme = localStorage.getItem('vanormous_theme') || 'dark'; } catch(e){}
+  applyTheme(savedTheme);
+  if (themeBtn) themeBtn.onclick = () => {
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+  };
+
+  let snowOn = false;
+  try { snowOn = localStorage.getItem('vanormous_snow') === '1'; } catch(e){}
+  let flakes = [], raf = 0, ctx = null;
+  function resizeSnow(){
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    ctx = canvas.getContext('2d');
+    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function makeFlakes(){
+    const n = Math.min(55, Math.max(24, Math.floor(window.innerWidth / 32)));
+    flakes = Array.from({length: n}, () => ({
+      x: Math.random() * window.innerWidth, y: Math.random() * window.innerHeight,
+      r: 1.2 + Math.random() * 2.3, s: 0.35 + Math.random() * 0.85,
+      drift: (Math.random() - 0.5) * 0.45, a: 0.35 + Math.random() * 0.5,
+      phase: Math.random() * Math.PI * 2
+    }));
+  }
+  function drawSnow(){
+    if (!ctx || !snowOn) return;
+    const w = window.innerWidth, h = window.innerHeight;
+    ctx.clearRect(0, 0, w, h);
+    const light = document.documentElement.getAttribute('data-theme') === 'light';
+    ctx.fillStyle = light ? '#8e9bd0' : '#ffffff';
+    for (const f of flakes){
+      f.y += f.s; f.phase += 0.012; f.x += f.drift + Math.sin(f.phase) * 0.35;
+      if (f.y > h + 5){ f.y = -5; f.x = Math.random() * w; }
+      if (f.x < -5) f.x = w + 5; else if (f.x > w + 5) f.x = -5;
+      ctx.globalAlpha = f.a;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    raf = requestAnimationFrame(drawSnow);
+  }
+  function setSnow(on){
+    snowOn = !!on;
+    if (snowBtn) snowBtn.textContent = snowOn ? 'Снег: вкл' : 'Снег: выкл';
+    try { localStorage.setItem('vanormous_snow', snowOn ? '1' : '0'); } catch(e){}
+    if (!canvas) return;
+    canvas.classList.toggle('on', snowOn);
+    if (raf){ cancelAnimationFrame(raf); raf = 0; }
+    if (snowOn){
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches){ setSnow(false); return; }
+      resizeSnow();
+      if (!flakes.length) makeFlakes();
+      drawSnow();
+    } else if (ctx){
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+  }
+  if (snowBtn) snowBtn.onclick = () => setSnow(!snowOn);
+  window.addEventListener('resize', () => { if (snowOn){ resizeSnow(); makeFlakes(); } });
+  setSnow(snowOn);
+})();
 initTelegramWebApp();
 loadCatalog(false);
 </script>
