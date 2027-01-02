@@ -392,6 +392,7 @@ class MarketBot:
         self.client = MarketClient()
         self.offset = 0
         self.ui = {}
+        self.last_mid = {}
         self.last_market_poll = 0.0
 
     # ---------- Telegram API ----------
@@ -414,12 +415,33 @@ class MarketBot:
         except Exception:
             return None
 
-    def send(self, chat_id, text, kb=None):
-        payload = {"chat_id": str(chat_id), "text": str(text)[:4096], "disable_web_page_preview": True}
+    def _delete(self, chat_id, mid):
+        if chat_id and mid:
+            self._api("deleteMessage", {"chat_id": str(chat_id), "message_id": mid})
+
+    def remember_message(self, chat_id, mid):
+        if chat_id and mid:
+            self.last_mid[str(chat_id)] = mid
+
+    def send(self, chat_id, text, kb=None, keep=False):
+        key = str(chat_id)
+        if not keep:
+            prev = self.last_mid.get(key)
+            if prev and self.edit(chat_id, prev, text, kb):
+                return {"ok": True, "result": {"message_id": prev}}
+            if prev:
+                self._delete(chat_id, prev)
+                self.last_mid.pop(key, None)
+        payload = {"chat_id": key, "text": str(text)[:4096], "disable_web_page_preview": True}
         if kb:
             payload["reply_markup"] = kb
         res = self._api("sendMessage", payload)
-        return res if res and res.get("ok") else None
+        if res and res.get("ok"):
+            mid = (res.get("result") or {}).get("message_id")
+            if mid and not keep:
+                self.remember_message(chat_id, mid)
+            return res
+        return None
 
     def send_photo(self, chat_id, photo_url, caption, kb=None):
         payload = {"chat_id": str(chat_id), "photo": photo_url, "caption": str(caption)[:1024]}
@@ -428,7 +450,7 @@ class MarketBot:
         res = self._api("sendPhoto", payload)
         if res and res.get("ok"):
             return res
-        return self.send(chat_id, caption, kb)
+        return self.send(chat_id, caption, kb, keep=True)
 
     def edit(self, chat_id, mid, text, kb=None):
         if not chat_id or not mid:
@@ -447,8 +469,17 @@ class MarketBot:
         return "message is not modified" in desc
 
     def panel(self, chat_id, mid, text, kb=None):
-        if mid and self.edit(chat_id, mid, text, kb):
+        key = str(chat_id)
+        target = mid or self.last_mid.get(key)
+        if mid and self.last_mid.get(key) and self.last_mid.get(key) != mid:
+            self._delete(chat_id, self.last_mid.get(key))
+        if target and self.edit(chat_id, target, text, kb):
+            self.remember_message(chat_id, target)
             return
+        if target:
+            self._delete(chat_id, target)
+            if self.last_mid.get(key) == target:
+                self.last_mid.pop(key, None)
         self.send(chat_id, text, kb)
 
     def answer(self, cb_id, text="", alert=False):
@@ -1073,6 +1104,8 @@ class MarketBot:
         if not chat_id or not data.startswith("mb:"):
             self.answer(cb_id)
             return
+        if mid:
+            self.remember_message(chat_id, mid)
         parts = data.split(":")
         action = parts[1] if len(parts) > 1 else ""
         row = self._touch(chat_id, user)
@@ -1316,7 +1349,7 @@ class MarketBot:
         if lot.get("image"):
             self.send_photo(chat_id, lot["image"], caption, kb)
         else:
-            self.send(chat_id, caption, kb)
+            self.send(chat_id, caption, kb, keep=True)
 
     def process_market(self):
         lots = self.client.fetch_recent_mrkt()

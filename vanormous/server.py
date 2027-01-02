@@ -4018,6 +4018,7 @@ CR_PRIO_SHORT = {"urgent": "🔥", "wait": "⏳", "idea": "💡"}
 CR_STATUS_SHORT = {"new": "🆕 новая", "work": "🔧 в работе", "done": "✅ сделано", "rejected": "❌ отклонено"}
 
 _rb_state = {}
+_rb_last_mid = {}
 _rb_poll_state = {
     "offset": 0, "running": False, "username": "", "token_valid": None,
     "last_error": "", "last_poll_at": 0.0, "last_ok_at": 0.0, "last_handler_error": "",
@@ -4082,15 +4083,26 @@ def _rb_api(method, payload=None, timeout=20):
         return None
 
 
-def _rb_send(chat_id, text, reply_markup=None):
+def _rb_send(chat_id, text, reply_markup=None, keep=False):
     if not REQUESTS_BOT_TOKEN or not chat_id:
         return None
-    payload = {"chat_id": str(chat_id), "text": str(text)[:4096], "disable_web_page_preview": True}
+    key = str(chat_id)
+    if not keep:
+        prev = _rb_last_mid.get(key)
+        if prev and _rb_edit(chat_id, prev, text, reply_markup):
+            return {"message_id": prev}
+        if prev:
+            _rb_api("deleteMessage", {"chat_id": key, "message_id": prev})
+            _rb_last_mid.pop(key, None)
+    payload = {"chat_id": key, "text": str(text)[:4096], "disable_web_page_preview": True}
     if reply_markup:
         payload["reply_markup"] = reply_markup
     res = _rb_api("sendMessage", payload)
     if res and res.get("ok"):
-        return res.get("result") or {}
+        result = res.get("result") or {}
+        if not keep and result.get("message_id"):
+            _rb_last_mid[key] = result.get("message_id")
+        return result
     return None
 
 
@@ -4105,12 +4117,25 @@ def _rb_edit(chat_id, message_id, text, reply_markup=None):
         "reply_markup": reply_markup or {"inline_keyboard": []},
     }
     res = _rb_api("editMessageText", payload)
-    return bool(res and res.get("ok"))
+    if res and res.get("ok"):
+        return True
+    desc = str((res or {}).get("description") or "").lower()
+    return "message is not modified" in desc
 
 
 def _rb_panel(chat_id, message_id, text, reply_markup=None):
-    if message_id and _rb_edit(chat_id, message_id, text, reply_markup):
+    key = str(chat_id)
+    if message_id:
+        if _rb_last_mid.get(key) and _rb_last_mid.get(key) != message_id:
+            _rb_api("deleteMessage", {"chat_id": key, "message_id": _rb_last_mid.get(key)})
+        _rb_last_mid[key] = message_id
+    target = message_id or _rb_last_mid.get(key)
+    if target and _rb_edit(chat_id, target, text, reply_markup):
         return
+    if target:
+        _rb_api("deleteMessage", {"chat_id": key, "message_id": target})
+        if _rb_last_mid.get(key) == target:
+            _rb_last_mid.pop(key, None)
     _rb_send(chat_id, text, reply_markup)
 
 
@@ -4165,7 +4190,7 @@ def _rb_admin_notify_chat(chat_id, text, reply_markup=None):
     adm = _rb_admin_chat_id()
     if not adm or str(adm) != str(chat_id):
         return None
-    return _rb_send(adm, text, reply_markup)
+    return _rb_send(adm, text, reply_markup, keep=True)
 
 
 # ---------- клавиатуры ----------
@@ -4519,7 +4544,7 @@ def _rb_notify_admin_new(rid, chat_id, user):
             "Срочность: " + CR_PRIO_LABELS.get(r["priority"], str(r["priority"] or "—")) + "\n" +
             "Создана: " + _fmt_msk(r["created_at"]) + "\n\n" +
             str(r["text"] or ""))
-    _rb_send(adm, text[:4096], _rb_admin_card_kb(rid, "new"))
+    _rb_send(adm, text[:4096], _rb_admin_card_kb(rid, "new"), keep=True)
 
 
 def _rb_notify_friend_status(req, comment=None):
@@ -4712,6 +4737,8 @@ def _rb_handle_callback(cb):
     if not chat_id or not data:
         _rb_answer(cb_id)
         return
+    if mid:
+        _rb_last_mid[str(chat_id)] = mid
     if data.startswith("cra:"):
         if not _rb_is_admin(chat_id):
             _rb_answer(cb_id, "Нет доступа")
