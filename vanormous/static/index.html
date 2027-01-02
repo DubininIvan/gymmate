@@ -560,6 +560,17 @@ let collInfo = null;
 let lotsState = { slug: null, model: '', sort: 'listing', items: [], nextCursor: null, lookup: null };
 let cart = [];
 try { cart = JSON.parse(localStorage.getItem('vanormous_cart') || '[]'); if (!Array.isArray(cart)) cart = []; } catch(e){ cart = []; }
+/* Реферальный код из ссылки ?ref=..., Telegram start_param или сохранённый ранее */
+try {
+  var _refFromUrl = new URLSearchParams(location.search).get('ref');
+  var _tgStart = '';
+  try { _tgStart = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.start_param) || ''; } catch(e){}
+  if (!_refFromUrl && _tgStart && _tgStart.indexOf('ref_') === 0) _refFromUrl = _tgStart.slice(4);
+  if (_refFromUrl) localStorage.setItem('vanormous_ref', _refFromUrl.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40));
+  window.vanormousRefCode = function(){
+    try { return new URLSearchParams(location.search).get('ref') || localStorage.getItem('vanormous_ref') || ''; } catch(e){ return ''; }
+  };
+} catch(e){ window.vanormousRefCode = function(){ return ''; }; }
 let searchState = { items: [], nextCursor: null };
 
 /* ============ TELEGRAM MINI APP / CLOUD STORAGE ============ */
@@ -1966,6 +1977,7 @@ function openCheckout(items, isCart){
           contact: contact,
           email: email,
           buyer_id: buyerId,
+          ref_code: window.vanormousRefCode ? window.vanormousRefCode() : '',
           comment: $('oComment').value,
           items: payloadItems,
           payment_method_code: methodCode,

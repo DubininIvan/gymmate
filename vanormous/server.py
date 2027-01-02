@@ -1001,6 +1001,7 @@ def init_db():
         ("requisite_id", "TEXT"), ("requisites_text", "TEXT"), ("items_json", "TEXT"),
         ("confirm_token", "TEXT"), ("payment_provider", "TEXT"), ("payment_id", "TEXT"),
         ("payment_url", "TEXT"), ("payment_status", "TEXT"), ("payment_method_code", "INTEGER"),
+        ("ref_code", "TEXT"),
     ]
     for col, typ in extra_cols:
         if col not in cols:
@@ -1095,6 +1096,42 @@ def init_db():
             items_json TEXT
         )
     """)
+    db.execute(f"""
+        CREATE TABLE IF NOT EXISTS ref_links (
+            id {pk},
+            code TEXT UNIQUE,
+            name TEXT,
+            wallet TEXT,
+            percent REAL DEFAULT 0,
+            target TEXT DEFAULT 'bot',
+            clicks INTEGER DEFAULT 0,
+            created_at TEXT
+        )
+    """)
+    db.execute(f"""
+        CREATE TABLE IF NOT EXISTS ref_accruals (
+            id {pk},
+            link_id INTEGER,
+            ref_code TEXT,
+            order_public_id TEXT UNIQUE,
+            order_amount_rub REAL,
+            percent REAL,
+            amount_rub REAL,
+            created_at TEXT
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS bot_users (
+            tg_user_id TEXT PRIMARY KEY,
+            chat_id TEXT,
+            username TEXT,
+            first_name TEXT,
+            ref_code TEXT,
+            search_until REAL DEFAULT 0,
+            created_at TEXT,
+            updated_at TEXT
+        )
+    """)
     # Бот заявок на изменения
     db.execute("""
         CREATE TABLE IF NOT EXISTS cr_friends (
@@ -1153,6 +1190,97 @@ def set_setting(key, value):
                (key, str(value)))
     db.commit()
     db.close()
+
+
+DEFAULT_PREMIUM_TEXT = "3 месяца | 1990\n6 месяцев | 3490\n12 месяцев | 5990"
+DEFAULT_STARS_TEXT = "50 звёзд | 95\n100 звёзд | 190\n250 звёзд | 450\n500 звёзд | 850\n1000 звёзд | 1650"
+
+
+def _parse_price_products(text):
+    out = []
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = re.split(r"\s*[|;]\s*", line, maxsplit=1)
+        if len(parts) != 2:
+            continue
+        title = parts[0].strip()[:120]
+        val = parts[1].replace(",", ".").replace("₽", "").replace(" ", "").strip()
+        try:
+            price = float(val)
+        except (TypeError, ValueError):
+            continue
+        if title and price >= 0:
+            out.append({"title": title, "price_rub": round(price, 2)})
+    return out[:30]
+
+
+def _shop_extra_config():
+    return {
+        "premium": _parse_price_products(get_setting("premium_plans_text", DEFAULT_PREMIUM_TEXT)),
+        "stars": _parse_price_products(get_setting("star_packages_text", DEFAULT_STARS_TEXT)),
+    }
+
+
+def _clean_ref_code(value):
+    raw = str(value or "").strip()
+    if raw.lower().startswith("ref_"):
+        raw = raw[4:]
+    return re.sub(r"[^A-Za-z0-9_-]", "", raw)[:40]
+
+
+def _accrue_ref_commission(db, row):
+    try:
+        code = _clean_ref_code(_row_val(row, "ref_code", ""))
+        public_id = str(_row_val(row, "public_id", "") or "")
+        if not code or not public_id:
+            return
+        link = db.execute("SELECT * FROM ref_links WHERE code=?", (code,)).fetchone()
+        if not link:
+            return
+        if db.execute("SELECT 1 FROM ref_accruals WHERE order_public_id=?", (public_id,)).fetchone():
+            return
+        amount = float(_row_val(row, "price_rub", 0) or 0)
+        pct = float(link["percent"] or 0)
+        commission = round(max(amount, 0) * max(min(pct, 100.0), 0.0) / 100.0, 2)
+        db.execute(
+            "INSERT INTO ref_accruals (link_id, ref_code, order_public_id, order_amount_rub, percent, amount_rub, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (link["id"], code, public_id, amount, pct, commission,
+             datetime.now().isoformat(timespec="seconds")),
+        )
+    except Exception as exc:
+        print("ref accrual error:", exc)
+
+
+def _broadcast_market(chat_ids, text, photo_url="", button_text="", button_url=""):
+    token = MARKET_BOT_TOKEN
+    if not token:
+        return
+    kb = None
+    if button_text and button_url and (button_url.startswith("http://") or button_url.startswith("https://")):
+        kb = {"inline_keyboard": [[{"text": button_text[:60], "url": button_url[:500]}]]}
+    for chat_id in chat_ids:
+        try:
+            if photo_url and (photo_url.startswith("http://") or photo_url.startswith("https://")):
+                payload = {"chat_id": str(chat_id), "photo": photo_url[:1000], "caption": str(text)[:1024]}
+                method = "sendPhoto"
+            else:
+                payload = {"chat_id": str(chat_id), "text": str(text)[:4096], "disable_web_page_preview": True}
+                method = "sendMessage"
+            if kb:
+                payload["reply_markup"] = kb
+            req = urllib.request.Request(
+                "https://api.telegram.org/bot" + token + "/" + method,
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": UA},
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                r.read()
+        except Exception as exc:
+            print("broadcast error:", chat_id, exc)
+        time.sleep(0.06)
 
 
 def _hash_pw(pw):
@@ -1694,6 +1822,7 @@ def _platega_apply_status(db, row, new_payment_status, amount=None, currency=Non
         if cur.rowcount and cur.rowcount > 0:
             _log_event(db, row["id"], source, "status", row["status"] or "", STATUS_PAID,
                        note or "Оплата подтверждена через Platega")
+            _accrue_ref_commission(db, row)
             changed = True
     elif status_upper == "CANCELED":
         _log_event(db, row["id"], source, "payment_canceled", row["status"], row["status"], note or "Платёж отменён")
@@ -2285,6 +2414,9 @@ def api_order():
     profit_rub = round(price_rub - base_rub, 2) if price_rub else 0.0
 
     db = get_db()
+    ref_code = _clean_ref_code(data.get("ref_code"))
+    if ref_code and not db.execute("SELECT 1 FROM ref_links WHERE code=?", (ref_code,)).fetchone():
+        ref_code = ""
     public_id = _new_public_id(db)
     confirm_token = secrets.token_urlsafe(32)
     payment_data, pay_err = _platega_create_payment(public_id, price_rub, method_code, confirm_token, user_email)
@@ -2297,14 +2429,17 @@ def api_order():
     payment_note = "Platega — " + method + " · " + payment_url
     worker_id = _pick_worker(db)
     now = datetime.now().isoformat(timespec="seconds")
+    insert_order_sql = (
+        "INSERT INTO orders (created_at, public_id, confirm_token, slug, item_name, model, backdrop, platform, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, email, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json, source, payment_provider, payment_id, payment_url, payment_status, payment_method_code, ref_code)"
+        " VALUES (" + ", ".join(["?"] * 34) + ")"
+    )
     oid = db.insert_id(
-        "INSERT INTO orders (created_at, public_id, confirm_token, slug, item_name, model, backdrop, platform, serial, base_ton, price_ton, price_usd, price_rub, currency, contact, email, method, comment, status, worker_id, base_rub, profit_rub, worker_fee_rub, updated_at, requisite_id, requisites_text, items_json, source, payment_provider, payment_id, payment_url, payment_status, payment_method_code)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        insert_order_sql,
         (now, public_id, confirm_token, slug, name, model, backdrop, platform, serial, base_ton,
          price_ton, price_usd, price_rub, currency, contact, email, method, comment, STATUS_NEW,
          worker_id, base_rub, profit_rub, 0.0, now, "", payment_note,
          json.dumps(items, ensure_ascii=False), "site", "platega", tx_id, payment_url,
-         payment_status, method_code),
+         payment_status, method_code, ref_code),
     )
     _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заказ оформлен, платёж Platega " + tx_id)
     db.commit()
@@ -2404,6 +2539,304 @@ def api_order_status():
         "image": out.get("image", ""), "created_ts": out.get("created_ts", 0),
         "paid": paid, "message": message,
     })
+
+
+@app.post("/api/bot/shop-order")
+def api_bot_shop_order():
+    data = request.get_json(force=True, silent=True) or {}
+    title = str(data.get("title") or data.get("item_name") or "").strip()[:300]
+    kind = str(data.get("kind") or "gift").strip()[:40]
+    contact = str(data.get("contact") or "").strip()[:200]
+    target = "другу" if str(data.get("target") or "") == "friend" else "себе"
+    try:
+        price_rub = float(data.get("price_rub") or 0)
+    except (TypeError, ValueError):
+        price_rub = 0.0
+    if not title or not contact:
+        return jsonify({"ok": False, "error": "Не хватает данных заказа"}), 400
+    tg_user_id = re.sub(r"[^0-9]", "", str(data.get("tg_user_id") or ""))[:30]
+    username = re.sub(r"[^A-Za-z0-9_]", "", str(data.get("username") or ""))[:64]
+    first_name = str(data.get("first_name") or "")[:120]
+    db = get_db()
+    ref_code = ""
+    if tg_user_id:
+        bu = db.execute("SELECT ref_code FROM bot_users WHERE tg_user_id=?", (tg_user_id,)).fetchone()
+        if bu and bu["ref_code"]:
+            ref_code = _clean_ref_code(bu["ref_code"])
+    public_id = _new_public_id(db)
+    confirm_token = secrets.token_urlsafe(32)
+    now = datetime.now().isoformat(timespec="seconds")
+    items = [{"slug": kind, "item_name": title, "model": "", "backdrop": "", "platform": "Telegram Bot",
+              "serial": "", "thumb": "", "base_ton": 0, "price_ton": 0, "price_usd": 0, "price_rub": price_rub}]
+    oid = db.insert_id(
+        "INSERT INTO orders (created_at, public_id, confirm_token, slug, item_name, backdrop, platform, price_rub, currency, contact, email, method, comment, status, updated_at, requisites_text, items_json, source, payment_provider, payment_status, ref_code) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (now, public_id, confirm_token, kind, title, "", "Telegram Bot", price_rub, "RUB", contact,
+         (username + "@bot") if username else "", "Бот — заявка", f"Кому: {target}; @{username}" if username else f"Кому: {target}",
+         STATUS_NEW, now, "", json.dumps(items, ensure_ascii=False), "bot", "bot", "NOT_PAID", ref_code),
+    )
+    _log_event(db, oid, "Клиент", "created", "", STATUS_NEW, "Заявка из Telegram-бота (" + kind + ")")
+    db.commit()
+    db.close()
+    return jsonify({"ok": True, "order_id": public_id, "status": STATUS_NEW})
+
+
+@app.get("/api/bot/shop-config")
+def api_bot_shop_config():
+    return jsonify({"ok": True, **_shop_extra_config()})
+
+
+@app.post("/api/ref/click")
+def api_ref_click():
+    data = request.get_json(force=True, silent=True) or {}
+    code = _clean_ref_code(data.get("code"))
+    if not code:
+        return jsonify({"ok": False, "error": "Неверный код"}), 400
+    db = get_db()
+    link = db.execute("SELECT id FROM ref_links WHERE code=?", (code,)).fetchone()
+    if link:
+        db.execute("UPDATE ref_links SET clicks=COALESCE(clicks,0)+1 WHERE id=?", (link["id"],))
+        db.commit()
+    db.close()
+    return jsonify({"ok": bool(link)})
+
+
+@app.post("/api/bot/user/register")
+def api_bot_user_register():
+    data = request.get_json(force=True, silent=True) or {}
+    tg_id = re.sub(r"[^0-9]", "", str(data.get("tg_user_id") or data.get("user_id") or ""))[:30]
+    if not tg_id:
+        return jsonify({"ok": False, "error": "Не указан пользователь"}), 400
+    chat_id = str(data.get("chat_id") or tg_id)[:30]
+    username = re.sub(r"[^A-Za-z0-9_]", "", str(data.get("username") or ""))[:64]
+    first_name = str(data.get("first_name") or "")[:120]
+    start_param = str(data.get("start_param") or data.get("start") or "").strip()
+    ref_code = ""
+    if start_param.lower().startswith("ref_"):
+        ref_code = _clean_ref_code(start_param)
+    now = datetime.now().isoformat(timespec="seconds")
+    db = get_db()
+    if ref_code and not db.execute("SELECT 1 FROM ref_links WHERE code=?", (ref_code,)).fetchone():
+        ref_code = ""
+    row = db.execute("SELECT * FROM bot_users WHERE tg_user_id=?", (tg_id,)).fetchone()
+    if row:
+        bound_ref = row["ref_code"] or ref_code
+        db.execute(
+            "UPDATE bot_users SET chat_id=?, username=?, first_name=?, ref_code=?, updated_at=? WHERE tg_user_id=?",
+            (chat_id, username, first_name, bound_ref, now, tg_id),
+        )
+        if ref_code and not row["ref_code"]:
+            db.execute("UPDATE ref_links SET clicks=COALESCE(clicks,0)+1 WHERE code=?", (ref_code,))
+        search_until = float(row["search_until"] or 0)
+    else:
+        bound_ref = ref_code
+        search_until = 0.0
+        db.execute(
+            "INSERT INTO bot_users (tg_user_id, chat_id, username, first_name, ref_code, search_until, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (tg_id, chat_id, username, first_name, ref_code, 0.0, now, now),
+        )
+        if ref_code:
+            db.execute("UPDATE ref_links SET clicks=COALESCE(clicks,0)+1 WHERE code=?", (ref_code,))
+    db.commit()
+    db.close()
+    return jsonify({"ok": True, "tg_user_id": tg_id, "ref_code": bound_ref or "", "search_until": search_until})
+
+
+@app.post("/api/bot/search-access")
+def api_bot_search_access():
+    data = request.get_json(force=True, silent=True) or {}
+    tg_id = re.sub(r"[^0-9]", "", str(data.get("tg_user_id") or data.get("user_id") or ""))[:30]
+    if not tg_id:
+        return jsonify({"ok": False, "error": "Не указан пользователь"}), 400
+    now_ts = time.time()
+    db = get_db()
+    row = db.execute("SELECT * FROM bot_users WHERE tg_user_id=?", (tg_id,)).fetchone()
+    if not row:
+        now = datetime.now().isoformat(timespec="seconds")
+        until = now_ts + 2 * 3600
+        db.execute(
+            "INSERT INTO bot_users (tg_user_id, chat_id, username, first_name, ref_code, search_until, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (tg_id, str(data.get("chat_id") or tg_id)[:30], str(data.get("username") or "")[:64],
+             str(data.get("first_name") or "")[:120], "", until, now, now),
+        )
+        db.commit()
+        db.close()
+        return jsonify({"ok": True, "allowed": True, "until": until, "remaining": 7200, "started": True})
+    until = float(row["search_until"] or 0)
+    started = False
+    if until <= 0:
+        until = now_ts + 2 * 3600
+        db.execute("UPDATE bot_users SET search_until=?, updated_at=? WHERE tg_user_id=?",
+                   (until, datetime.now().isoformat(timespec="seconds"), tg_id))
+        db.commit()
+        started = True
+    db.close()
+    allowed = until > now_ts
+    return jsonify({"ok": True, "allowed": allowed, "until": until,
+                    "remaining": max(0, int(until - now_ts)), "started": started})
+
+
+def _ref_link_payload(db, link, now_ts):
+    orders_rows = db.execute("SELECT status, price_rub FROM orders WHERE ref_code=?", (link["code"],)).fetchall()
+    paid_statuses = (STATUS_PAID, STATUS_WORK, STATUS_DONE)
+    paid_rows = [o for o in orders_rows if (o["status"] or "") in paid_statuses]
+    acc = db.execute("SELECT COALESCE(SUM(amount_rub),0) AS s FROM ref_accruals WHERE ref_code=?",
+                     (link["code"],)).fetchone()
+    return {
+        "id": link["id"], "code": link["code"], "name": link["name"] or "",
+        "wallet": link["wallet"] or "", "percent": float(link["percent"] or 0),
+        "target": link["target"] or "bot", "clicks": int(link["clicks"] or 0),
+        "orders_count": len(orders_rows), "paid_count": len(paid_rows),
+        "revenue_rub": round(sum(float(o["price_rub"] or 0) for o in paid_rows), 2),
+        "commission_rub": round(float(acc["s"] or 0) if acc else 0, 2),
+        "created_at": link["created_at"] or "",
+        "bot_url": "https://t.me/TheVanormousBot?start=ref_" + link["code"],
+        "site_url": "https://vanormous.onrender.com/?ref=" + link["code"],
+    }
+
+
+@app.get("/api/admin/ref-links")
+def api_admin_ref_links():
+    guard = _admin_guard()
+    if guard:
+        return guard
+    db = get_db()
+    rows = db.execute("SELECT * FROM ref_links ORDER BY id DESC").fetchall()
+    now_ts = time.time()
+    out = [_ref_link_payload(db, r, now_ts) for r in rows]
+    db.close()
+    return jsonify({"ok": True, "links": out})
+
+
+@app.post("/api/admin/ref-links")
+def api_admin_ref_links_create():
+    guard = _admin_guard()
+    if guard:
+        return guard
+    data = request.get_json(force=True, silent=True) or {}
+    name = str(data.get("name") or "").strip()[:120]
+    wallet = str(data.get("wallet") or "").strip()[:300]
+    target = "site" if str(data.get("target") or "bot").strip().lower() == "site" else "bot"
+    try:
+        percent = float(str(data.get("percent") or "0").replace(",", "."))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Неверный процент"}), 400
+    percent = max(0.0, min(percent, 100.0))
+    if not wallet:
+        return jsonify({"ok": False, "error": "Укажите кошелёк"}), 400
+    code = _clean_ref_code(data.get("code")) or secrets.token_hex(4)
+    db = get_db()
+    if db.execute("SELECT 1 FROM ref_links WHERE code=?", (code,)).fetchone():
+        db.close()
+        return jsonify({"ok": False, "error": "Такой код уже есть"}), 400
+    now = datetime.now().isoformat(timespec="seconds")
+    db.execute(
+        "INSERT INTO ref_links (code, name, wallet, percent, target, clicks, created_at) VALUES (?,?,?,?,?,?,?)",
+        (code, name or "Реф-ссылка", wallet, percent, target, 0, now),
+    )
+    db.commit()
+    row = db.execute("SELECT * FROM ref_links WHERE code=?", (code,)).fetchone()
+    payload = _ref_link_payload(db, row, time.time())
+    db.close()
+    return jsonify({"ok": True, "link": payload})
+
+
+@app.get("/api/admin/bot-users")
+def api_admin_bot_users():
+    guard = _admin_guard()
+    if guard:
+        return guard
+    db = get_db()
+    rows = db.execute("SELECT * FROM bot_users ORDER BY updated_at DESC LIMIT 500").fetchall()
+    now_ts = time.time()
+    users = []
+    for r in rows:
+        until = float(r["search_until"] or 0)
+        users.append({
+            "tg_user_id": r["tg_user_id"], "chat_id": r["chat_id"], "username": r["username"] or "",
+            "first_name": r["first_name"] or "", "ref_code": r["ref_code"] or "",
+            "search_until": until, "search_active": until > now_ts,
+            "search_remaining": max(0, int(until - now_ts)),
+            "updated_at": r["updated_at"] or "", "created_at": r["created_at"] or "",
+        })
+    db.close()
+    return jsonify({"ok": True, "users": users, "now_ts": now_ts})
+
+
+@app.post("/api/admin/bot-users")
+def api_admin_bot_users_update():
+    guard = _admin_guard()
+    if guard:
+        return guard
+    data = request.get_json(force=True, silent=True) or {}
+    tg_id = re.sub(r"[^0-9]", "", str(data.get("tg_user_id") or ""))[:30]
+    if not tg_id:
+        return jsonify({"ok": False, "error": "Не указан пользователь"}), 400
+    try:
+        hours = float(str(data.get("hours") or 2).replace(",", "."))
+    except (TypeError, ValueError):
+        hours = 2.0
+    hours = max(0.0, min(hours, 24 * 30))
+    db = get_db()
+    row = db.execute("SELECT * FROM bot_users WHERE tg_user_id=?", (tg_id,)).fetchone()
+    if not row:
+        db.close()
+        return jsonify({"ok": False, "error": "Пользователь бота не найден"}), 404
+    now_ts = time.time()
+    current = float(row["search_until"] or 0)
+    base = current if current > now_ts else now_ts
+    new_until = base + hours * 3600 if hours > 0 else 0.0
+    db.execute("UPDATE bot_users SET search_until=?, updated_at=? WHERE tg_user_id=?",
+               (new_until, datetime.now().isoformat(timespec="seconds"), tg_id))
+    db.commit()
+    db.close()
+    return jsonify({"ok": True, "tg_user_id": tg_id, "search_until": new_until,
+                    "remaining": max(0, int(new_until - now_ts))})
+
+
+@app.get("/api/admin/broadcast")
+def api_admin_broadcast_info():
+    guard = _admin_guard()
+    if guard:
+        return guard
+    db = get_db()
+    count = 0
+    try:
+        row = db.execute("SELECT COUNT(*) AS c FROM mb_users").fetchone()
+        count = int(row["c"] or 0) if row else 0
+    except Exception:
+        count = 0
+    db.close()
+    return jsonify({"ok": True, "users_count": count, "bot_configured": bool(MARKET_BOT_TOKEN)})
+
+
+@app.post("/api/admin/broadcast")
+def api_admin_broadcast():
+    guard = _admin_guard()
+    if guard:
+        return guard
+    data = request.get_json(force=True, silent=True) or {}
+    text = str(data.get("text") or "").strip()[:4000]
+    photo_url = str(data.get("photo_url") or "").strip()[:1000]
+    button_text = str(data.get("button_text") or "").strip()[:60]
+    button_url = str(data.get("button_url") or "").strip()[:500]
+    if not text:
+        return jsonify({"ok": False, "error": "Введите текст рассылки"}), 400
+    if not MARKET_BOT_TOKEN:
+        return jsonify({"ok": False, "error": "Бот рассылки не настроен"}), 503
+    db = get_db()
+    try:
+        rows = db.execute("SELECT chat_id FROM mb_users WHERE COALESCE(notifications_enabled, 1) = 1").fetchall()
+        chat_ids = [str(r["chat_id"]) for r in rows if r["chat_id"]]
+    except Exception:
+        chat_ids = []
+    db.close()
+    if not chat_ids:
+        return jsonify({"ok": False, "error": "Нет пользователей для рассылки"}), 400
+    threading.Thread(target=_broadcast_market, args=(chat_ids, text, photo_url, button_text, button_url), daemon=True).start()
+    return jsonify({"ok": True, "queued": len(chat_ids)})
 
 
 @app.post("/api/cart-sync")
@@ -2961,6 +3394,8 @@ def api_admin_order_update():
         db.close()
         return jsonify({"ok": False, "error": "Подтвердить оплату можно только для нового заказа"}), 400
     _apply_status(db, order, new_status, actor, note)
+    if action == "confirm_payment":
+        _accrue_ref_commission(db, order)
     db.commit()
     row = db.execute("SELECT o.*, w.name AS worker_name FROM orders o LEFT JOIN workers w ON w.id=o.worker_id WHERE o.id=?",
                      (order["id"],)).fetchone()
@@ -3127,6 +3562,8 @@ def api_admin_settings_get():
         "ok": True,
         "fees": {"shop": SHOP_FEE_PCT, "trader": TRADER_FEE_PCT, "withdraw": WITHDRAW_FEE_PCT, "fixed_ton": FIXED_FEE_TON},
         "worker_default_share": float(get_setting("worker_default_share", DEFAULT_WORKER_SHARE)),
+        "premium_plans_text": get_setting("premium_plans_text", DEFAULT_PREMIUM_TEXT),
+        "star_packages_text": get_setting("star_packages_text", DEFAULT_STARS_TEXT),
         "requisites": {"sbp_phone": SBP_PHONE, "sbp_bank": SBP_BANK,
                        "sbp_recipient": SBP_RECIPIENT, "ton_wallet": TON_WALLET},
         "admin_password_env": bool(os.environ.get("ADMIN_PASSWORD")),
@@ -3155,6 +3592,10 @@ def api_admin_settings_post():
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "Неверное значение доли"}), 400
         set_setting("worker_default_share", v)
+    if "premium_plans_text" in data:
+        set_setting("premium_plans_text", str(data.get("premium_plans_text") or "")[:3000])
+    if "star_packages_text" in data:
+        set_setting("star_packages_text", str(data.get("star_packages_text") or "")[:3000])
     pw = (data.get("new_password") or "").strip()
     if pw:
         if len(pw) < 10:

@@ -286,6 +286,8 @@ const TABS = [
   ['workers', 'Сотрудники'],
   ['finance', 'Финансы'],
   ['catalog', 'Каталог'],
+  ['refs', 'Рефералы'],
+  ['broadcast', 'Рассылка'],
   ['settings', 'Настройки'],
 ];
 
@@ -497,6 +499,8 @@ function loadTab(){
   else if (TAB === 'workers'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadWorkers(); }
   else if (TAB === 'finance'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadFinance(); }
   else if (TAB === 'catalog'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadCatalog(); }
+  else if (TAB === 'refs'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadRefs(); }
+  else if (TAB === 'broadcast'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadBroadcast(); }
   else if (TAB === 'settings'){ c.innerHTML = '<div class="empty">Загружаю…</div>'; loadSettings(); }
 }
 
@@ -1046,6 +1050,13 @@ async function loadSettings(){
           '</div>' +
         '</div>' +
       '</div>' +
+      '<div class="panel"><h3>Цены Telegram Premium и звёзд</h3>' +
+        '<div class="form-block">' +
+          '<label>Telegram Premium (каждая строка: Название | Цена ₽)<textarea id="stPremium" rows="4">' + esc(s.premium_plans_text || '') + '</textarea></label>' +
+          '<label>Звёзды (каждая строка: Количество | Цена ₽)<textarea id="stStars" rows="5">' + esc(s.star_packages_text || '') + '</textarea></label>' +
+          '<button class="btn btn-sm" id="stSaveShop" style="align-self:flex-start">Сохранить цены</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="panel"><h3>Работники</h3>' +
         '<div class="form-block"><label>Доля работника от прибыли по умолчанию, %' +
         '<input id="stShare" type="number" min="0" max="100" step="1" value="' + fmt(s.worker_default_share, 1) + '"></label>' +
@@ -1090,6 +1101,16 @@ async function loadSettings(){
         toast('Сохранено');
       } catch(e){ toast(e.message); }
     };
+    const stSaveShop = $('stSaveShop');
+    if (stSaveShop) stSaveShop.onclick = async () => {
+      try {
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({
+          premium_plans_text: $('stPremium').value,
+          star_packages_text: $('stStars').value
+        }) });
+        toast('Цены сохранены');
+      } catch(e){ toast(e.message); }
+    };
     const pwSave = $('pwSave');
     if (pwSave) pwSave.onclick = async () => {
       try {
@@ -1097,6 +1118,86 @@ async function loadSettings(){
         toast(pr.re_auth ? 'Пароль изменён. Войдите заново.' : 'Пароль изменён');
         $('pwCur').value = ''; $('pwNew').value = '';
         if (pr.re_auth){ showLogin(); }
+      } catch(e){ toast(e.message); }
+    };
+  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+
+/* ============ РЕФЕРАЛЫ ============ */
+async function loadRefs(){
+  try {
+    const [d, bu] = await Promise.all([api('/api/admin/ref-links'), api('/api/admin/bot-users')]);
+    const links = d.links || [];
+    const rows = links.map(l =>
+      '<tr><td>' + esc(l.name || '—') + '<div class="muted small">' + esc(l.code) + '</div></td>' +
+      '<td>' + esc(l.wallet) + '</td><td class="num">' + fmt(l.percent, 1) + '%</td>' +
+      '<td>' + (l.target === 'site' ? 'Магазин' : 'Бот') + '</td>' +
+      '<td class="num">' + l.clicks + '</td><td class="num">' + l.orders_count + ' / ' + l.paid_count + '</td>' +
+      '<td class="num">' + rub(l.revenue_rub) + '</td><td class="num">' + rub(l.commission_rub) + '</td>' +
+      '<td><button class="btn btn-sm btn-ghost" data-copybot="' + esc(l.bot_url) + '">Бот</button> ' +
+      '<button class="btn btn-sm btn-ghost" data-copysite="' + esc(l.site_url) + '">Сайт</button></td></tr>'
+    ).join('');
+    const users = (bu.users || []).map(u =>
+      '<tr><td>' + esc(u.first_name || '—') + ' <span class="muted">' + (u.username ? '@' + esc(u.username) : '') + '</span></td>' +
+      '<td>' + esc(u.tg_user_id) + '</td><td>' + esc(u.ref_code || '—') + '</td>' +
+      '<td>' + (u.search_active ? ('активен, ' + Math.ceil(u.search_remaining / 60) + ' мин') : 'не активен') + '</td>' +
+      '<td><button class="btn btn-sm" data-extend="' + esc(u.tg_user_id) + '">+2 часа</button></td></tr>'
+    ).join('');
+    $('content').innerHTML =
+      '<h2>Рефералы</h2><div class="sub">Реферальные ссылки на бота и магазин, кошелёк, процент и статистика</div>' +
+      '<div class="panel"><h3>Новая реф-ссылка</h3><div class="form-block">' +
+        '<label>Название<input id="refName" placeholder="Например, Иван"></label>' +
+        '<label>Кошелёк (текстом)<input id="refWallet" placeholder="Номер карты / СБП / TON"></label>' +
+        '<label>Процент<input id="refPercent" type="number" min="0" max="100" step="0.1" value="5"></label>' +
+        '<label>Куда ссылка<select id="refTarget"><option value="bot">Бот @TheVanormousBot</option><option value="site">Магазин (сайт)</option></select></label>' +
+        '<button class="btn btn-sm" id="refCreate" style="align-self:flex-start">Создать ссылку</button>' +
+      '</div></div>' +
+      '<div class="panel"><h3>Ссылки и статистика</h3>' +
+        (rows ? '<div class="tbl-wrap"><table><thead><tr><th>Название</th><th>Кошелёк</th><th class="num">%</th><th>Тип</th><th class="num">Клики</th><th class="num">Заказы / оплач.</th><th class="num">Выручка</th><th class="num">Комиссия</th><th>Ссылки</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="muted small">Пока нет реф-ссылок.</div>') +
+      '</div>' +
+      '<div class="panel"><h3>Пользователи бота и доступ к поиску</h3>' +
+        (users ? '<div class="tbl-wrap"><table><thead><tr><th>Пользователь</th><th>Telegram ID</th><th>Реф-код</th><th>Поиск</th><th></th></tr></thead><tbody>' + users + '</tbody></table></div>' : '<div class="muted small">Пользователи пока не заходили в бота.</div>') +
+      '</div>';
+    $('refCreate').onclick = async () => {
+      try {
+        await api('/api/admin/ref-links', { method: 'POST', body: JSON.stringify({
+          name: $('refName').value, wallet: $('refWallet').value,
+          percent: $('refPercent').value, target: $('refTarget').value
+        }) });
+        toast('Ссылка создана'); loadRefs();
+      } catch(e){ toast(e.message); }
+    };
+    document.querySelectorAll('[data-copybot]').forEach(b => b.onclick = () => copyText(b.dataset.copybot));
+    document.querySelectorAll('[data-copysite]').forEach(b => b.onclick = () => copyText(b.dataset.copysite));
+    document.querySelectorAll('[data-extend]').forEach(b => b.onclick = async () => {
+      try { await api('/api/admin/bot-users', { method: 'POST', body: JSON.stringify({ tg_user_id: b.dataset.extend, hours: 2 }) }); toast('Доступ продлён на 2 часа'); loadRefs(); }
+      catch(e){ toast(e.message); }
+    });
+  } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+}
+
+/* ============ РАССЫЛКА ============ */
+async function loadBroadcast(){
+  try {
+    const info = await api('/api/admin/broadcast');
+    $('content').innerHTML =
+      '<h2>Рассылка</h2><div class="sub">Отправка поста всем пользователям бота @GiftVano_Robot_Bot — ' + info.users_count + ' получателей</div>' +
+      (info.bot_configured ? '' : '<div class="panel">Бот рассылки не настроен на сервере.</div>') +
+      '<div class="panel"><div class="form-block">' +
+        '<label>Текст поста<textarea id="bcText" rows="7" placeholder="Текст рассылки"></textarea></label>' +
+        '<label>Ссылка на картинку (необязательно)<input id="bcPhoto" placeholder="https://..."></label>' +
+        '<label>Текст кнопки (необязательно)<input id="bcBtnText" maxlength="60"></label>' +
+        '<label>Ссылка кнопки (необязательно)<input id="bcBtnUrl" placeholder="https://..."></label>' +
+        '<button class="btn btn-sm" id="bcSend" style="align-self:flex-start">Отправить всем</button>' +
+      '</div></div>';
+    $('bcSend').onclick = async () => {
+      if (!confirm('Отправить рассылку ' + info.users_count + ' пользователям?')) return;
+      try {
+        const r = await api('/api/admin/broadcast', { method: 'POST', body: JSON.stringify({
+          text: $('bcText').value, photo_url: $('bcPhoto').value,
+          button_text: $('bcBtnText').value, button_url: $('bcBtnUrl').value
+        }) });
+        toast('Рассылка запущена: ' + r.queued + ' получателей');
       } catch(e){ toast(e.message); }
     };
   } catch(e){ $('content').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
