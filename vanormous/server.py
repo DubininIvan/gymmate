@@ -482,6 +482,12 @@ def decorate_collection(c):
     }
 
 
+@app.get("/ping")
+def ping():
+    # Лёгкий keep-alive для внешнего cron-пинга: без БД и внешних запросов.
+    return jsonify({"ok": True})
+
+
 @app.get("/")
 def index():
     return send_from_directory(STATIC_DIR, "index.html")
